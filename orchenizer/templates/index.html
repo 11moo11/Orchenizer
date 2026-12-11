@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-{% if mb_contact_unset %}<div class="flash note">&#9888; <b>MB_CONTACT</b> is not set to a real email or website. MusicBrainz throttles anonymous clients with 503 errors. Set it in the app's environment settings and restart.</div>{% endif %}
 <style>
  .toolbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:.6rem 0;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
  .toolbar .sp{flex:1}.toolbar .count{color:var(--muted);margin-right:.3rem}
@@ -13,17 +12,20 @@
  .card .body{flex:1;min-width:0}
 </style>
 
-<div class="muted">Holding cell: <code>{{ holding }}</code> · {{ status }}</div>
+<div class="muted">Holding cell: <code>{{ holding }}</code></div>
+{% if mb_contact_unset %}<script>if (!sessionStorage.getItem('mbWarn')) toast({id: 'mbcontact', kind: 'warn', ms: 0, title: 'MB_CONTACT is not set',
+  text: 'MusicBrainz throttles anonymous clients with 503 errors. Set MB_CONTACT to a real email or website in the app\'s environment settings and restart.'});
+document.addEventListener('click', e => { if (e.target.closest('.toast .x')) sessionStorage.setItem('mbWarn', '1'); });</script>{% endif %}
 
 <form method="post" id="bulk">
 <div class="toolbar">
  <button type="button" id="selAll">Select All</button>
  <button type="button" id="selNone">Deselect All</button>
  <button type="button" id="selErr">Select Errored</button>
- <span class="sp"></span>
- <span class="count" id="count">0 selected</span>
  <button class="go" id="btnApprove" formaction="/approve-selected" disabled>Approve and file (0)</button>
  <button id="btnRe" formaction="/reprocess-selected" disabled>Reprocess (0)</button>
+ <span class="sp"></span>
+ <span class="count" id="count">0 selected</span>
  <button type="submit" formaction="/scan" formnovalidate title="Look for new albums in the holding cell">Scan now</button>
 </div>
 <datalist id="artists">{% for a in existing %}<option value="{{ a }}">{% endfor %}</datalist>

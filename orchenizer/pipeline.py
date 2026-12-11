@@ -91,6 +91,11 @@ class Pipeline:
         self.busy = threading.Lock()
         self.status = "idle"
         self.last_fp: str | None = None
+        self.job: dict | None = None            # progress of the pass running right now
+        self.last_job = {"id": 0, "label": "", "count": 0, "ids": []}
+        self.next_label = "Processing"
+        self._seq = 0
+        self._again = False
         for aid, rec in store.all().items():  # the Skip button is gone; put old skipped albums back in review
             if rec["status"] == "skipped":
                 rec["status"] = "review"
@@ -135,26 +140,47 @@ class Pipeline:
     # ---- stage 1: scan + process ------------------------------------------------
     def scan(self) -> bool:
         if not self.busy.acquire(blocking=False):
+            self._again = True   # a pass is already running: do another one as soon as it ends
             return False
         try:
-            self.cfg.holding_dir.mkdir(parents=True, exist_ok=True)
-            groups = discover(self.cfg.holding_dir)
-            live = {album_id(g.rel) for g in groups}
-            for aid, rec in self.store.all().items():  # forget albums that vanished
-                if aid not in live and rec["status"] != "moved":
-                    self.store.delete(aid)
-            for g in groups:
-                aid, sig = album_id(g.rel), signature(g.files)
-                rec = self.store.get(aid)
-                if rec and rec.get("sig") == sig and rec["status"] in ("review", "error") \
-                        and not self._due(rec):
-                    continue
-                self.status = f"processing {g.rel}"
-                self._process(aid, g, sig)
-            return True
+            while True:
+                self._again = False
+                self._pass()
+                if not self._again:
+                    return True
         finally:
             self.status = "idle"
             self.busy.release()
+
+    def _pass(self) -> None:
+        self.cfg.holding_dir.mkdir(parents=True, exist_ok=True)
+        groups = discover(self.cfg.holding_dir)
+        live = {album_id(g.rel) for g in groups}
+        for aid, rec in self.store.all().items():  # forget albums that vanished
+            if aid not in live and rec["status"] != "moved":
+                self.store.delete(aid)
+        todo = []
+        for g in groups:
+            aid, sig = album_id(g.rel), signature(g.files)
+            rec = self.store.get(aid)
+            if rec and rec.get("sig") == sig and rec["status"] in ("review", "error") \
+                    and not self._due(rec) and not rec.get("reprocess"):
+                continue
+            todo.append((aid, sig, g))
+        if not todo:
+            return
+        self._seq += 1
+        label, self.next_label = self.next_label, "Processing"
+        self.job = {"id": self._seq, "label": label, "done": 0, "total": len(todo), "current": ""}
+        try:
+            for aid, sig, g in todo:
+                self.job["current"] = self.status = g.rel
+                self._process(aid, g, sig)
+                self.job["done"] += 1
+        finally:
+            self.last_job = {"id": self._seq, "label": label, "count": self.job["done"],
+                             "ids": [a for a, _, _ in todo]}
+            self.job = None
 
     def _process(self, aid: str, g: Group, sig: str):
         rel, files, root = g.rel, g.files, g.root
@@ -313,8 +339,12 @@ class Pipeline:
         return n
 
     def reprocess_many(self, ids: list[str]) -> None:
-        for aid in ids:
-            self.store.delete(aid)
+        for aid in ids:  # keep the card on screen; the fresh result replaces it
+            rec = self.store.get(aid)
+            if rec:
+                rec["reprocess"] = True
+                self.store.put(aid, rec)
+        self.next_label = "Reprocessing"
         self.check(force=True)
 
     def ensure_preview(self, aid: str) -> Path | None:

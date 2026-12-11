@@ -3,7 +3,7 @@ import threading
 import time
 from pathlib import Path
 
-from flask import Flask, abort, flash, redirect, render_template, request, send_file, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, url_for
 
 from . import artists, genres, scripts as scripts_mod, themes
 from .config import Config
@@ -62,6 +62,13 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             existing=artists.list_artists(cfg.music_dir, cfg.holding_dir),
         )
 
+    @app.get("/api/status")
+    def api_status():
+        job, last = pipe.job, pipe.last_job
+        bad = sum(1 for i in last["ids"] if (r := pipe.store.get(i)) and is_errored(r))
+        return jsonify(job=dict(job) if job else None,
+                       last={"id": last["id"], "label": last["label"], "count": last["count"], "errored": bad})
+
     @app.post("/scan")
     def scan():
         bg(pipe.check, True)
@@ -79,9 +86,9 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     @app.post("/album/<aid>/approve")
     def approve(aid):
         try:
-            flash(f"Filed under {file_one(aid, request.form)}")
+            flash(f"Filed under {file_one(aid, request.form)}", "success")
         except Exception as e:
-            flash(f"Could not file album: {e}")
+            flash(f"Could not file album: {e}", "error")
         return redirect(url_for("index"))
 
     @app.post("/approve-selected")
@@ -96,15 +103,16 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
                 file_one(aid, request.form)
                 ok += 1
             except Exception as e:
-                flash(f"{rec['rel']}: {e}")
-        flash(f"Filed {ok} album(s)" + (f"; {skipped} selected item(s) were not ready to file" if skipped else ""))
+                flash(f"{rec['rel']}: {e}", "error")
+        flash(f"Filed {ok} album(s)" + (f"; {skipped} selected item(s) were not ready to file" if skipped else ""),
+              "success" if ok else "warn")
         return redirect(url_for("index"))
 
     @app.post("/reprocess-selected")
     def reprocess_selected():
         ids = [i for i in request.form.getlist("sel") if pipe.store.get(i)]
         bg(pipe.reprocess_many, ids)
-        flash(f"Reprocessing {len(ids)} album(s)")
+        flash(f"Reprocessing {len(ids)} album(s)", "info")
         return redirect(url_for("index"))
 
     @app.post("/album/<aid>/reprocess")
@@ -135,7 +143,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     @app.route("/settings/genres", methods=["GET", "POST"])
     def settings_genres():
         if not any(t["page"] == "genres" for t in scripts.tabs()):
-            flash("The Genres tab comes from the Genre downsampler script, which is switched off.")
+            flash("The Genres tab comes from the Genre downsampler script, which is switched off.", "warn")
             return redirect(url_for("settings_scripts"))
         rules, tester, result = rules_fn(), "", None
         form = {"text": genres.to_text(rules), "max_genres": rules["max_genres"],
@@ -144,7 +152,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             action = request.form.get("action")
             if action == "reset":
                 (cfg.genres_file).write_text(DEFAULT_GENRES.read_text())
-                flash("Genre rules reset to the defaults")
+                flash("Genre rules reset to the defaults", "success")
                 return redirect(url_for("settings_genres"))
             form = {k: request.form.get(k, "") for k in ("text", "max_genres", "unmatched", "other_name")}
             tester = request.form.get("tester", "")
@@ -161,10 +169,10 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             new = {"max_genres": n, "unmatched": form["unmatched"], "other_name": form["other_name"].strip() or "Other",
                    "genres": parsed}
             for e in errors:
-                flash(e)
+                flash(e, "error")
             if not errors and action == "save":
                 genres.save_rules(cfg.genres_file, new)
-                flash("Saved. Use 'Re-run scripts' to apply it to albums already waiting for review.")
+                flash("Saved. Use 'Re-run scripts' to apply it to albums already waiting for review.", "success")
                 return redirect(url_for("settings_genres"))
             if not errors and action == "test":
                 cands = []
@@ -201,7 +209,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             allv = settings.get()["script_settings"]
             allv[tab["file"]] = values
             settings.update(script_settings=allv)
-            flash(f"{tab['label']} saved")
+            flash(f"{tab['label']} saved", "success")
             return redirect(url_for("settings_script_tab", slug=slug))
         return render_template("settings_script_tab.html", page="settings", tab=slug, spec=tab, fields=fields,
                                values=scripts.script_settings(tab["file"], fields))
@@ -212,7 +220,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             choice = request.form.get("theme", "dark")
             settings.update(theme=choice if choice in themes.THEMES else "dark",
                             custom_css=request.form.get("custom_css", ""))
-            flash("Theme saved")
+            flash("Theme saved", "success")
             return redirect(url_for("settings_themes"))
         return render_template("settings_themes.html", page="settings", tab="themes",
                                themes=themes.THEMES, current=settings.get())
@@ -248,12 +256,12 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             try:
                 compile(code, name, "exec")
             except SyntaxError as e:
-                flash(f"Not saved - syntax error on line {e.lineno}: {e.msg}")
+                flash(f"Not saved - syntax error on line {e.lineno}: {e.msg}", "error")
                 return render_template("script_edit.html", page="settings", tab="scripts", name=name,
                                        code=code, has_default=scripts.has_default(name))
             scripts.dir.mkdir(parents=True, exist_ok=True)
             path.write_text(code)
-            flash(f"Saved {name}")
+            flash(f"Saved {name}", "success")
             return redirect(url_for("settings_scripts"))
         if not path.exists():
             abort(404)
@@ -267,7 +275,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         name = valid_name(name if name.endswith(".py") else name + ".py")
         path = scripts.dir / name
         if path.exists():
-            flash(f"{name} already exists")
+            flash(f"{name} already exists", "warn")
             return redirect(url_for("settings_scripts"))
         scripts.dir.mkdir(parents=True, exist_ok=True)
         path.write_text(scripts_mod.TEMPLATE)
@@ -277,7 +285,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     def script_delete(name):
         need_editor()
         (scripts.dir / valid_name(name)).unlink(missing_ok=True)
-        flash(f"Deleted {name}")
+        flash(f"Deleted {name}", "success")
         return redirect(url_for("settings_scripts"))
 
     @app.post("/settings/scripts/<name>/reset")
@@ -285,12 +293,12 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         need_editor()
         if scripts.has_default(valid_name(name)):
             scripts.reset_default(name)
-            flash(f"{name} restored to the shipped version")
+            flash(f"{name} restored to the shipped version", "success")
         return redirect(url_for("settings_scripts"))
 
     @app.post("/rerun-scripts")
     def rerun_scripts():
-        flash(f"Re-ran scripts on {pipe.rerun_scripts()} waiting album(s)")
+        flash(f"Re-ran scripts on {pipe.rerun_scripts()} waiting album(s)", "success")
         return redirect(request.referrer or url_for("index"))
 
     return app, pipe

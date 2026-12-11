@@ -454,3 +454,52 @@ def test_no_musicbrainz_match_counts_as_errored(env):
     rec = next(iter(pipe.store.all().values()))
     assert any("No confident MusicBrainz match" in n for n in rec["notes"])
     assert 'data-errored="1"' in app.test_client().get("/").data.decode()
+
+
+def test_job_progress_and_status_api(env):
+    cfg, app, pipe = env
+    for n in ("A", "B", "C"):
+        d = cfg.holding_dir / n
+        d.mkdir(parents=True)
+        fake_mp3(d / "01.mp3", "Radiohead", n)
+    seen = []
+    real = pipe._process
+    pipe._process = lambda *a, **k: (seen.append(dict(pipe.job)), real(*a, **k))[1]
+    c = app.test_client()
+    assert c.get("/api/status").get_json()["job"] is None
+    pipe.check()
+    assert [(j["done"], j["total"], j["label"]) for j in seen] == [(0, 3, "Processing"), (1, 3, "Processing"), (2, 3, "Processing")]
+    assert pipe.job is None
+    st = c.get("/api/status").get_json()
+    assert st["last"]["count"] == 3 and st["last"]["id"] == 1 and st["last"]["errored"] == 0
+
+    seen.clear()
+    ids = [r["id"] for r in pipe.store.all().values()][:2]
+    pipe.reprocess_many(ids)
+    assert [j["label"] for j in seen] == ["Reprocessing", "Reprocessing"] and pipe.last_job["id"] == 2
+    pipe.check(force=True)                     # nothing to do -> no new job
+    assert pipe.last_job["id"] == 2
+
+
+def test_request_during_a_running_pass_is_not_lost(env):
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "A"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "A")
+    real, passes = pipe._pass, []
+    def first_pass_then_real():
+        passes.append(1)
+        if len(passes) == 1:
+            assert pipe.scan() is False        # arrives while this pass is running
+        real()
+    pipe._pass = first_pass_then_real
+    pipe.scan()
+    assert len(passes) == 2 and next(iter(pipe.store.all().values()))["status"] == "review"
+
+
+def test_notifications_are_toasts(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    page = c.post("/settings/themes", data={"theme": "light"}, follow_redirects=True).data.decode()
+    assert 'id="toasts"' in page and '["success", "Theme saved"]' in page
+    assert "class=\"flash\"" not in page
