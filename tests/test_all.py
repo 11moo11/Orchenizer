@@ -742,3 +742,86 @@ def test_sounds_are_bundled_and_credited(env):
         assert r.status_code == 200 and r.data[:4] == b"RIFF", n
     assert b"CC0" in c.get("/static/sounds/README.txt").data
     assert b"sndVol" in c.get("/settings/general").data
+
+
+class ScoreMB(StubMB):
+    def __init__(self, score=100, none=False):
+        self.score, self.none = score, none
+
+    def find_release(self, artist, album, tracks=0):
+        return None if self.none else MBRelease("mbid", "rgid", artist, album, "1997", self.score)
+
+
+def yolo(c, on=True, confidence=95, new=True):
+    data = {"action": "yolo", "approval": "yolo" if on else "user", "yolo_confidence": str(confidence)}
+    if new:
+        data["yolo_new_artists"] = "1"
+    c.post("/settings/general", data=data)
+
+
+def test_yolo_is_off_by_default_and_files_nothing(env):
+    cfg, app, pipe = env
+    add_album(cfg.holding_dir, "OK Computer")
+    pipe.scan()
+    assert [r["status"] for r in pipe.store.all().values()] == ["review"]
+    assert b"User approved" in app.test_client().get("/settings/general").data
+
+
+def test_yolo_files_confident_matches(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    yolo(c)
+    add_album(cfg.holding_dir, "OK Computer")                       # existing artist
+    add_album(cfg.holding_dir, "Dummy", artist="Portishead")        # new artist folder
+    pipe.scan()
+    recs = {r["rel"]: r for r in pipe.store.all().values()}
+    assert recs["OK Computer"]["status"] == "moved" and recs["OK Computer"]["auto"]
+    assert recs["Dummy"]["status"] == "moved"
+    assert (cfg.music_dir / "Radiohead" / "OK Computer" / "01.mp3").exists()
+    assert (cfg.music_dir / "Portishead" / "Dummy" / "01.mp3").exists()
+    assert not (cfg.holding_dir / "OK Computer").exists()
+    assert pipe.last_job["filed"] == 2
+    assert pipe.last_job["ids"] and c.get("/api/status").get_json()["last"]["filed"] == 2
+
+
+def test_yolo_holds_back_doubtful_albums(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    yolo(c, confidence=95)
+    pipe.mb = ScoreMB(score=90)                                     # a match, but not a confident one
+    add_album(cfg.holding_dir, "OK Computer")
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert r["status"] == "review" and any("Held back" in n and "90%" in n for n in r["notes"])
+    assert (cfg.holding_dir / "OK Computer" / "01.mp3").exists()
+
+    pipe.mb = ScoreMB(none=True)                                    # nothing found on MusicBrainz
+    add_album(cfg.holding_dir, "Obscure", artist="Nobody")
+    pipe.scan()
+    assert {r["rel"]: r["status"] for r in pipe.store.all().values()}["Obscure"] == "review"
+
+
+def test_yolo_new_artist_option_and_conflicts(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    yolo(c, new=False)
+    add_album(cfg.holding_dir, "Dummy", artist="Portishead")
+    (cfg.music_dir / "Radiohead" / "OK Computer").mkdir()           # destination already taken
+    add_album(cfg.holding_dir, "OK Computer")
+    pipe.scan()
+    recs = {r["rel"]: r for r in pipe.store.all().values()}
+    assert recs["Dummy"]["status"] == "review" and any("new artist folder" in n for n in recs["Dummy"]["notes"])
+    assert recs["OK Computer"]["status"] == "review"
+    assert (cfg.holding_dir / "OK Computer" / "01.mp3").exists()      # nothing was overwritten
+
+
+def test_yolo_never_files_tag_only_reads_and_can_be_switched_off(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    yolo(c)
+    pipe.populate_only = True                                       # e.g. just after changing the Green Room folder
+    add_album(cfg.holding_dir, "OK Computer")
+    pipe.scan()
+    assert [r["status"] for r in pipe.store.all().values()] == ["review"]
+    yolo(c, on=False)
+    assert app.test_client().get("/settings/general").data.count(b'value="user" checked') == 1

@@ -57,7 +57,7 @@
    </div>
    <div class="msgs empty" id="lcdMsgs" aria-live="polite" aria-label="Messages"><div class="idle"><span>STANDING BY</span><i class="cur"></i></div></div>
   </div>
-  <div class="sub"><span>Music sorting unit</span><span class="mdl">OR-1</span><button type="button" class="snd" aria-pressed="true" title="Interface sounds on/off (volume is in Settings)"><i class="led"></i>Sound</button><span class="bands"><i></i><i></i><i></i></span></div>
+  <div class="sub"><span>Music sorting unit</span><span class="mdl">OR-1</span>{% if yolo_on %}<span class="mdl yolo" title="YOLO mode: confident matches are filed without asking (Settings → General)">YOLO</span>{% endif %}<button type="button" class="snd" aria-pressed="true" title="Interface sounds on/off (volume is in Settings)"><i class="led"></i>Sound</button><span class="bands"><i></i><i></i><i></i></span></div>
  </div>
  <nav class="cell keys" aria-label="Main"><span class="legend">Mode</span>
   <a href="/" class="key nav {{ 'on' if page == 'review' }}"><i class="idx">01</i><i class="led"></i><span class="kt">Review</span></a>
@@ -184,7 +184,7 @@
       } else if (s.last.id !== seen) {
         seen = s.last.id;
         const l = s.last, bad = l.errored ? ' \u00B7 ' + l.errored + ' need' + (l.errored === 1 ? 's' : '') + ' a look' : '';
-        const done = {id: 'job', kind: l.errored ? 'warn' : 'success', title: l.label + ' finished', text: plural(l.count) + bad};
+        const done = {id: 'job', kind: l.errored ? 'warn' : 'success', title: l.label + ' finished', text: plural(l.count) + (l.filed ? ' \u00B7 ' + l.filed + ' filed automatically' : '') + bad};
         if (onReview && !dirty) { sessionStorage.setItem('toast', JSON.stringify({...done, id: undefined})); toast(done); setTimeout(() => location.reload(), 600); }
         else if (onReview) toast({...done, ms: 0, action: {label: 'Refresh list', run: () => location.reload()}});
         else toast(done);

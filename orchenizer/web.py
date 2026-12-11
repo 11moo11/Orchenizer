@@ -33,7 +33,8 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     rules_fn = lambda: genres.load_rules(cfg.genres_file, DEFAULT_GENRES)  # noqa: E731
     scripts = scripts_mod.ScriptManager(cfg, settings, rules_fn, PKG / "default_scripts")
     pipe = Pipeline(cfg, Store(cfg.state_file), mb or MusicBrainz(cfg.mb_contact), scripts,
-                    auto_lookup=lambda: settings.get()["auto_lookup"])
+                    auto_lookup=lambda: settings.get()["auto_lookup"],
+                    yolo=lambda: (lambda d: {"on": d["yolo"], "confidence": d["yolo_confidence"], "new_artists": d["yolo_new_artists"]})(settings.get()))
     app = Flask(__name__)
     app.secret_key = "orchenizer-local"  # only used for flash messages
 
@@ -48,7 +49,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     def inject():
         s = settings.get()
         theme = s["theme"] if s["theme"] in themes.THEMES else themes.DEFAULT_THEME
-        return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"], "counts": counts(),
+        return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"], "counts": counts(), "yolo_on": s["yolo"],
                 "script_tabs": scripts.tabs(), "ver": __version__}
 
     @app.get("/health")
@@ -98,7 +99,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         job, last = pipe.job, pipe.last_job
         bad = sum(1 for i in last["ids"] if (r := pipe.store.get(i)) and is_errored(r))
         return jsonify(job=dict(job) if job else None, counts=counts(),
-                       last={"id": last["id"], "label": last["label"], "count": last["count"], "errored": bad})
+                       last={"id": last["id"], "label": last["label"], "count": last["count"], "errored": bad, "filed": last.get("filed", 0)})
 
     @app.post("/scan")
     def scan():
@@ -246,6 +247,15 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
                 settings.update(auto_lookup=request.form.get("auto_lookup") == "auto")
                 flash("Saved", "success")
                 return redirect(url_for("settings_general"))
+            if request.form.get("action") == "yolo":
+                try:
+                    conf = max(85, min(100, int(request.form.get("yolo_confidence", 95))))
+                except ValueError:
+                    conf = 95
+                on = request.form.get("approval") == "yolo"
+                settings.update(yolo=on, yolo_confidence=conf, yolo_new_artists=request.form.get("yolo_new_artists") == "1")
+                flash("YOLO mode is on: confident matches will be filed without asking." if on else "Back to user approval: nothing is filed until you approve it.", "warn" if on else "success")
+                return redirect(url_for("settings_general"))
             if request.form.get("action") == "default":
                 new, stored = default_room, ""
             else:
@@ -284,7 +294,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         shown = settings.get()["green_room"] or (room.name if room.parent == cfg.music_dir else str(room))
         subdirs = sorted(p.name for p in cfg.music_dir.iterdir() if p.is_dir()) if cfg.music_dir.is_dir() else []
         return render_template("settings_general.html", page="settings", tab="general", library=cfg.music_dir,
-                               room=room, shown=shown, auto_lookup=settings.get()["auto_lookup"], stored=settings.get()["green_room"], default_room=default_room,
+                               room=room, shown=shown, auto_lookup=settings.get()["auto_lookup"], yolo=settings.get()["yolo"], yolo_confidence=settings.get()["yolo_confidence"], yolo_new_artists=settings.get()["yolo_new_artists"], stored=settings.get()["green_room"], default_room=default_room,
                                exists=room.is_dir(),
                                count=sum(1 for _ in room.rglob("*") if _.is_file()) if room.is_dir() else 0,
                                subdirs=subdirs)

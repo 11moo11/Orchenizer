@@ -20,6 +20,25 @@
   {% if stored %}<button name="action" value="default" formnovalidate>Use the default</button>{% endif %}</div>
 </form>
 <form method="post" class="box">
+ <h3>Approval</h3>
+ <p class="muted">What happens once an album has been read and looked up on MusicBrainz.</p>
+ <div class="fields"><label>Mode</label>
+  <div><label style="display:block"><input type="radio" name="approval" value="user" {{ 'checked' if not yolo }}> <b>User approved</b> &mdash; albums wait on the Review screen until you file them</label>
+   <label style="display:block"><input type="radio" name="approval" value="yolo" {{ 'checked' if yolo }}> <b>YOLO</b> &mdash; file confident matches into the library automatically</label></div>
+  <label>Confidence</label>
+  <div><input type="number" name="yolo_confidence" value="{{ yolo_confidence }}" min="85" max="100" style="width:6rem"> %
+   <div class="muted">YOLO only files an album when MusicBrainz is at least this sure it found the right release (85&ndash;100).</div></div>
+  <label>New artists</label>
+  <div><label style="display:block"><input type="checkbox" name="yolo_new_artists" value="1" {{ 'checked' if yolo_new_artists }}> Also create a new artist folder when none matches</label>
+   <div class="muted">Off: albums whose artist isn&rsquo;t already in your library stay in review.</div></div>
+ </div>
+ <p class="muted">An album is filed on its own only if it was looked up on MusicBrainz, matched at or above the confidence, has no warnings (other than a missing cover),
+  and its destination folder doesn&rsquo;t already exist. Everything else waits for you, with the reason shown on its card.
+  It applies to albums processed from now on, not to the ones already waiting &mdash; pressing <b>Look up on MusicBrainz</b> on those runs them through it too.
+  Filing moves files and writes genre tags (and embeds covers) with no undo, so start with a high confidence.</p>
+ <div class="bar"><button class="go" name="action" value="yolo">Save</button></div>
+</form>
+<form method="post" class="box">
  <h3>MusicBrainz</h3>
  <p class="muted">MusicBrainz supplies cover art, genres and the release match. It is limited to about one request per second, so
   looking up a big pile of albums takes a while. Albums added to the Green Room are handled by this setting. After you

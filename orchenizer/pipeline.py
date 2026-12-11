@@ -86,15 +86,16 @@ def find_cover(root: Path) -> Path | None:
 
 
 class Pipeline:
-    def __init__(self, cfg: Config, store: Store, mb: MusicBrainz, scripts, auto_lookup=None):
+    def __init__(self, cfg: Config, store: Store, mb: MusicBrainz, scripts, auto_lookup=None, yolo=None):
         self.cfg, self.store, self.mb, self.scripts = cfg, store, mb, scripts
         self.auto_lookup = auto_lookup or (lambda: True)   # look up newly seen albums on MusicBrainz?
+        self.yolo = yolo or (lambda: {"on": False})                 # YOLO mode: file confident matches without asking
         self.populate_only = False                         # next pass: read tags only (after changing the folder)
         self.busy = threading.Lock()
         self.status = "idle"
         self.last_fp: str | None = None
         self.job: dict | None = None            # progress of the pass running right now
-        self.last_job = {"id": 0, "label": "", "count": 0, "ids": []}
+        self.last_job = {"id": 0, "label": "", "count": 0, "ids": [], "filed": 0}
         self.next_label: str | None = None
         self._seq = 0
         self._again = False
@@ -183,14 +184,17 @@ class Pipeline:
         label = self.next_label or ("Processing" if any(t[3] for t in todo) else "Reading albums")
         self.next_label = None
         self.job = {"id": self._seq, "label": label, "done": 0, "total": len(todo), "current": ""}
+        filed = 0
         try:
             for aid, sig, g, lookup in todo:
                 self.job["current"] = self.status = g.rel
                 self._process(aid, g, sig, lookup)
+                if lookup and self._auto_file(aid):
+                    filed += 1
                 self.job["done"] += 1
         finally:
             self.last_job = {"id": self._seq, "label": label, "count": self.job["done"],
-                             "ids": [t[0] for t in todo]}
+                             "ids": [t[0] for t in todo], "filed": filed}
             self.job = None
 
     def _process(self, aid: str, g: Group, sig: str, lookup: bool = True):
@@ -271,6 +275,54 @@ class Pipeline:
             log.exception("processing %s failed", rel)
             rec["notes"].append(f"Processing failed: {e}")
         self.store.put(aid, rec)
+
+    # ---- YOLO mode ------------------------------------------------------------------
+    def yolo_blockers(self, rec: dict, opt: dict) -> list[str]:
+        """Why an album may NOT be filed on its own (empty list = confident enough)."""
+        why = []
+        if rec.get("status") != "review":
+            return ["not in review"]
+        if rec.get("mb_state") != "done" or rec.get("mb_failed"):
+            why.append("not looked up on MusicBrainz")
+        elif not rec.get("mb"):
+            why.append("no MusicBrainz match")
+        elif rec["mb"]["score"] < opt.get("confidence", 95):
+            why.append(f"MusicBrainz match only {rec['mb']['score']}%")
+        if rec.get("artist") in (None, "", "Unknown Artist"):
+            why.append("unknown artist")
+        if rec.get("dest_is_new") and not opt.get("new_artists", True):
+            why.append("new artist folder")
+        for n in rec.get("notes", []):
+            if not n.startswith(("No cover art found", "Auto-file skipped", "Held back")):
+                why.append(n)
+        return why
+
+    def _auto_file(self, aid: str) -> bool:
+        opt = self.yolo()
+        if not opt.get("on"):
+            return False
+        rec = self.store.get(aid)
+        if not rec:
+            return False
+        why = self.yolo_blockers(rec, opt)
+        if why:
+            own = [r for r in why if r not in rec.get("notes", [])]     # reasons the card doesn't already show
+            if own and rec.get("mb_state") == "done":
+                rec["notes"].append("Held back from auto-filing: " + "; ".join(own))
+                self.store.put(aid, rec)
+            return False
+        try:
+            self.approve(aid, rec["dest_artist"], rec["folder_name"], "; ".join(rec.get("genres") or []))
+        except Exception as e:                     # leave it for a human, and say why
+            log.warning("YOLO could not file %s: %s", rec["rel"], e)
+            rec = self.store.get(aid) or rec
+            rec.setdefault("notes", []).append(f"Auto-file skipped: {e}")
+            self.store.put(aid, rec)
+            return False
+        rec = self.store.get(aid)
+        rec["auto"] = True
+        self.store.put(aid, rec)
+        return True
 
     # ---- stage 2: approval -> library ---------------------------------------------
     def approve(self, aid: str, artist_folder: str, folder_name: str, genre_text: str) -> str:

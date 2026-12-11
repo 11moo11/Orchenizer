@@ -75,7 +75,7 @@
 <div class="empty" id="nomatch" hidden><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>Nothing in the crate matches this filter. Turn the knob to see the rest.</span></div>
 </form>
 
-{% if moved %}<h2>Recently filed</h2>{% for r in moved %}<div class="muted">✓ {{ r.rel }} → {{ r.dest }}</div>{% endfor %}{% endif %}
+{% if moved %}<h2>Recently filed</h2>{% for r in moved %}<div class="muted">✓ {{ r.rel }} → {{ r.dest }}{% if r.auto %} <span class="tag">auto</span>{% endif %}</div>{% endfor %}{% endif %}
 
 <script>
 (function () {

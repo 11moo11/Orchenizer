@@ -382,3 +382,5 @@ details summary { cursor: pointer; font: 800 1.05rem var(--serif); }
 .v-list.lv0 .row:has(.dest-status) { position: relative; }
 .v-list.lv0 .dest-status { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .v-list.lv0 .dest-status .tag { margin: 0; }
+
+.sub .mdl.yolo { background: #c9402a; border-color: #1b1914; color: #fff3df; animation: blink 1.6s steps(2) infinite; }

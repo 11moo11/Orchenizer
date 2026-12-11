@@ -86,3 +86,8 @@ Genre rules are edited on the Settings page (stored in `/config/genres.yml`).
 - Formats: mp3, flac, m4a/mp4, ogg/opus (cover embedding: mp3, flac, m4a). Multi-disc folders (`CD1`, `Disc 2`) stay together.
 - There is no login. Keep the port on your LAN, or put it behind a reverse proxy.
 - Tests: `pip install -r requirements.txt pytest && pytest`
+
+
+## YOLO mode
+
+Settings → General → Approval switches from *User approved* (the default: albums wait on the Review screen) to *YOLO*. In YOLO mode an album that has been looked up on MusicBrainz at or above a confidence you choose (default 95%), has no warnings and whose destination doesn't already exist is filed into its artist folder automatically. Everything else stays in review with the reason shown on its card. Filing writes tags and moves files with no undo.
