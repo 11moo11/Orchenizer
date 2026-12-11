@@ -1,9 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 
-<div class="room"><span class="legend">Green Room</span><form method="post" action="/scan"><button title="Look for new albums in the Green Room right now"><i class="led"></i><span class="kt">Rescan Green Room</span></button></form></div>
-
-<form method="post" id="bulk">
+<form method="post" id="bulk" class="v-list">
 <div class="toolbar">
  <div class="col"><span class="legend">Select<span class="meter"><small>SEL</small><b id="count">00</b></span></span><div class="grp">
   <button type="button" id="selAll"><span class="kt">Select All</span></button>
@@ -19,41 +17,51 @@
 </div>
 <datalist id="artists">{% for a in existing %}<option value="{{ a }}">{% endfor %}</datalist>
 
-<h2>Ready for review</h2>
+<div class="viewbar"><span class="legend">View</span><span class="showing" id="showing"></span>
+ <div class="vkeys" role="group" aria-label="View mode">
+  <button type="button" data-v="list" title="One album per row, every field">List</button><button type="button" data-v="grid" title="Two columns, essentials only">Grid</button><button type="button" data-v="tiles" title="Cover tiles: see lots at once, click to select">Tiles</button>
+ </div></div>
+
+<h2 id="h2review">Ready for review</h2>
+<div class="cards" id="secReview">
 {% for r in review %}
 <div class="card pick {{ 'bad' if r.errored }}" data-status="review" data-errored="{{ 1 if r.errored else 0 }}">
  <input type="checkbox" class="chk" name="sel" value="{{ r.id }}" aria-label="Select {{ r.rel }}">
  <div class="jacket">{% if r.cover or r.cover_state == 'embedded' %}<img class="art" src="/album/{{ r.id }}/cover" alt="cover"
    onerror="this.outerHTML='<div class=&quot;art&quot;>cover unreadable</div>'">{% else %}<div class="art">no cover</div>{% endif %}</div>
+ <div class="cap"><b>{{ r.dest_artist or r.artist }}</b><span>{{ r.folder_name }}</span></div>
  <div class="body"><div class="grid">
-  <b>Source</b><span>{{ r.rel }} <span class="muted">· {{ r.tracks }} tracks{% if r.year %} · {{ r.year }}{% endif %}</span></span>
+  <b class="more">Source</b><span class="more">{{ r.rel }} <span class="muted">· {{ r.tracks }} tracks{% if r.year %} · {{ r.year }}{% endif %}</span></span>
   <label>Artist</label>
   <div><input type="text" name="artist_{{ r.id }}" value="{{ r.dest_artist }}" list="artists">
    <div class="dest-status muted"></div></div>
   <label>Album</label>
   <div><input type="text" name="folder_{{ r.id }}" value="{{ r.folder_name }}">
-   {% if r.mb_state == 'skipped' %}<div class="muted">Not looked up on MusicBrainz &mdash; select it and press <i>Look up on MusicBrainz</i> for cover art, genres and a release match.</div>
-   {% elif r.mb %}<div class="muted">Identified on MusicBrainz as <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">&ldquo;{{ r.mb.title }}&rdquo; &#8599;</a> ({{ r.mb.score }}% match)</div>{% endif %}</div>
+   {% if r.mb_state == 'skipped' %}<div class="muted more">Not looked up on MusicBrainz &mdash; select it and press <i>Look up on MusicBrainz</i> for cover art, genres and a release match.</div>
+   {% elif r.mb %}<div class="muted more">Identified on MusicBrainz as <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">&ldquo;{{ r.mb.title }}&rdquo; &#8599;</a> ({{ r.mb.score }}% match)</div>{% endif %}</div>
   <label>Genre</label>
   <div><input type="text" name="genres_{{ r.id }}" value="{{ r.genres|join('; ') }}">
-   <span class="muted">was: {{ r.old_genres|join(', ') or '—' }}{% if r.mb_state != 'skipped' %} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}{% endif %}</span></div>
-  <b>Cover</b><span>{{ {'existing file': 'Image file already in the folder', 'embedded': 'Embedded in the audio files', 'downloaded': 'Downloaded from the Cover Art Archive'}.get(r.cover_state, 'None yet' if r.mb_state == 'skipped' else 'None found') }}</span>
-  <b>Filing to</b>
-  <div class="dest" data-info='{{ r.dest_info|tojson }}' data-tag='{{ r.artist|tojson }}' data-initial='{{ r.dest_artist|tojson }}'
+   <span class="muted more">was: {{ r.old_genres|join(', ') or '—' }}{% if r.mb_state != 'skipped' %} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}{% endif %}</span></div>
+  <b class="more">Cover</b><span class="more">{{ {'existing file': 'Image file already in the folder', 'embedded': 'Embedded in the audio files', 'downloaded': 'Downloaded from the Cover Art Archive'}.get(r.cover_state, 'None yet' if r.mb_state == 'skipped' else 'None found') }}</span>
+  <b class="more">Filing to</b>
+  <div class="dest more" data-info='{{ r.dest_info|tojson }}' data-tag='{{ r.artist|tojson }}' data-initial='{{ r.dest_artist|tojson }}'
    data-score="{{ r.match_score }}" data-closest='{{ (r.candidates[0] if r.candidates else None)|tojson }}'>
    <code class="dest-path"></code> <span class="dest-warn note"></span></div>
   {% for n in r.notes %}<span></span><span class="note">⚠ {{ n }}</span>{% endfor %}
  </div></div>
 </div>
-{% else %}<div class="empty"><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>The crate&rsquo;s empty. Drop some albums in the Green Room and they&rsquo;ll show up here.</span></div>{% endfor %}
+{% else %}<div class="empty" id="emptyCrate"><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>The crate&rsquo;s empty. Drop some albums in the Green Room and they&rsquo;ll show up here.</span></div>{% endfor %}
+</div>
 
-{% if problems %}<h2>Needs attention</h2>
+{% if problems %}<h2 id="h2problems">Needs attention</h2>
+<div class="cards" id="secProblems">
 {% for r in problems %}
 <div class="card pick bad" data-status="error" data-errored="1">
  <input type="checkbox" class="chk" name="sel" value="{{ r.id }}" aria-label="Select {{ r.rel }}">
  <div class="body"><b>{{ r.rel }}</b> <span class="tag">error</span>
   {% for n in r.notes %}<div class="note">{{ n }}</div>{% endfor %}</div>
-</div>{% endfor %}{% endif %}
+</div>{% endfor %}</div>{% endif %}
+<div class="empty" id="nomatch" hidden><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>Nothing in the crate matches this filter. Turn the knob to see the rest.</span></div>
 </form>
 
 {% if moved %}<h2>Recently filed</h2>{% for r in moved %}<div class="muted">✓ {{ r.rel }} → {{ r.dest }}</div>{% endfor %}{% endif %}
@@ -76,7 +84,8 @@
     r.querySelector('.kt').textContent = 'Reprocess (' + n + ')'; r.disabled = n === 0;
     const m = document.getElementById('btnMb'); m.querySelector('.kt').textContent = 'Look up on MusicBrainz (' + n + ')'; m.disabled = n === 0;
   }
-  function setAll(fn) { cards.forEach((c, i) => boxes[i].checked = fn(c)); refresh(); }
+  const shown = c => !c.classList.contains('hide');
+  function setAll(fn) { cards.forEach((c, i) => boxes[i].checked = shown(c) && fn(c)); refresh(); }
   document.getElementById('selAll').onclick = () => setAll(() => true);
   document.getElementById('selNone').onclick = () => setAll(() => false);
   document.getElementById('selErr').onclick = () => setAll(c => c.dataset.errored === '1');
@@ -128,7 +137,67 @@
     }, 250); };
     a.addEventListener('input', update); f.addEventListener('input', update);
   });
-  refresh();
+  // ---- the sorter knob: All / Ready / Errors ------------------------------------------------
+  const MODES = ['all', 'ready', 'errors'], NAMES = ['All', 'Ready', 'Errors'], ANG = [-60, 0, 60];
+  const knob = document.getElementById('knob');
+  let mode = Math.max(0, MODES.indexOf(localStorage.getItem('orch.filter')));
+  function applyFilter() {
+    let vis = 0;
+    cards.forEach((c, i) => {
+      const bad = c.dataset.errored === '1';
+      const ok = mode === 0 || (mode === 1 && !bad) || (mode === 2 && bad);
+      c.classList.toggle('hide', !ok);
+      if (ok) vis++; else boxes[i].checked = false;      // a hidden album is never filed by accident
+    });
+    [['secReview', 'h2review'], ['secProblems', 'h2problems']].forEach(([s, h]) => {
+      const sec = document.getElementById(s), head = document.getElementById(h);
+      if (!sec || !head) return;
+      const any = sec.querySelector('.card:not(.hide)');
+      head.classList.toggle('hide', !any && !!cards.length && sec.querySelector('.card'));
+    });
+    const none = cards.length > 0 && vis === 0;
+    document.getElementById('nomatch').hidden = !none;
+    document.getElementById('showing').textContent = cards.length ? 'SHOWING ' + String(vis).padStart(2, '0') + ' / ' + String(cards.length).padStart(2, '0') : '';
+    if (knob) {
+      knob.style.setProperty('--a', ANG[mode] + 'deg');
+      knob.setAttribute('aria-valuenow', mode); knob.setAttribute('aria-valuetext', NAMES[mode]);
+      document.querySelectorAll('.kl').forEach(l => l.classList.toggle('on', +l.dataset.m === mode));
+    }
+    refresh();
+  }
+  function setMode(m) { mode = Math.max(0, Math.min(2, m)); localStorage.setItem('orch.filter', MODES[mode]); applyFilter(); }
+  if (knob) {
+    let drag = null;
+    knob.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY, moved: false}; knob.setPointerCapture(e.pointerId); });
+    knob.addEventListener('pointermove', e => {
+      if (!drag) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      drag.moved = true;
+      const r = knob.getBoundingClientRect(), a = Math.atan2(e.clientX - (r.left + r.width / 2), -(e.clientY - (r.top + r.height / 2))) * 180 / Math.PI;
+      const m = a < -30 ? 0 : a > 30 ? 2 : 1;
+      if (m !== mode) setMode(m);
+    });
+    knob.addEventListener('pointerup', () => { if (drag && !drag.moved) setMode((mode + 1) % 3); drag = null; });
+    knob.addEventListener('pointercancel', () => { drag = null; });
+    knob.addEventListener('keydown', e => {
+      const k = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[e.key];
+      if (k) { e.preventDefault(); setMode(mode + k); }
+      else if (e.key === 'Home') setMode(0); else if (e.key === 'End') setMode(2);
+      else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setMode((mode + 1) % 3); }
+    });
+    document.querySelectorAll('.kl').forEach(l => l.addEventListener('click', () => setMode(+l.dataset.m)));
+  }
+  // ---- view modes: list / grid / tiles ------------------------------------------------------
+  const VIEWS = ['list', 'grid', 'tiles'];
+  function setView(v, save) {
+    if (!VIEWS.includes(v)) v = 'list';
+    form.classList.remove('v-list', 'v-grid', 'v-tiles'); form.classList.add('v-' + v);
+    document.querySelectorAll('.vkeys button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    if (save) localStorage.setItem('orch.view', v);
+  }
+  document.querySelectorAll('.vkeys button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v, true)));
+  setView(localStorage.getItem('orch.view'), false);
+  applyFilter();
 })();
 </script>
 {% endblock %}
