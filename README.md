@@ -43,6 +43,25 @@ and set visibility to **Public**, otherwise the box cannot pull it.
 
 To build from source instead: `docker build -t orchenizer .` and point `image:` at it.
 
+## Settings page
+
+Open **Settings** in the web UI.
+
+- **Genres** - edit your genre list and keywords, how many genres to keep, and what happens when nothing
+  matches. The page explains the scoring and has a **tester**: type genres as MusicBrainz might return them
+  (`symphonic black metal*5, shoegaze*2`) and see which keyword scored what, without saving.
+- **Themes** - Dark, Light, Midnight, Solarized, High contrast, plus a custom CSS box (override the `--bg`,
+  `--go`, ... variables or anything else).
+- **Scripts** - Python files in `/config/scripts`, run in filename order. Hooks: `on_process(album, ctx)`
+  (before review - change genres, artist folder, album folder, add warnings) and `on_filed(album, ctx)` (after
+  an album is moved). **The genre downsampler is itself a script** (`10_genre_downsample.py`): edit it to change
+  the algorithm, switch it off to get the plain best MusicBrainz genre, or restore the shipped copy. Errors in a
+  script are shown on the album card and in the script log and never stop the queue.
+  After changing rules or scripts, **Re-run scripts on waiting albums** applies them to what is in the Review tab.
+
+Scripts execute with full access to the container and your music folder, and the app has no login. Keep it on
+your LAN, and set `SCRIPT_EDITOR=false` to disable creating/editing scripts (toggling them on/off still works).
+
 ## Settings
 
 | Variable | Default | |
@@ -53,9 +72,9 @@ To build from source instead: `docker build -t orchenizer .` and point `image:` 
 | `SETTLE_SECONDS` | `30` | A scan waits until the newest file has been untouched this long, so half-finished downloads aren't processed |
 | `EMBED_COVERS` | `true` | Embed cover art in mp3/flac/m4a on approval (a `cover.jpg` is kept regardless) |
 | `HOLDING_NAME` | `_Holding` | Holding folder name inside the library |
+| `SCRIPT_EDITOR` | `true` | Allow creating/editing user scripts from the web UI |
 
-Genre rules live in `/config/genres.yml` (seeded on first run). Each of your genres lists keywords;
-`black metal` matches `symphonic black metal`. Set `max_genres`, and `unmatched` (`other`/`keep`/`leave`).
+Genre rules are edited on the Settings page (stored in `/config/genres.yml`).
 
 ## Notes
 

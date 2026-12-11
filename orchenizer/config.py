@@ -19,6 +19,7 @@ class Config:
     embed_covers: bool = True
     mb_contact: str = "unset"
     port: int = 8080
+    script_editor: bool = True
 
     @property
     def genres_file(self) -> Path:
@@ -42,4 +43,5 @@ class Config:
             embed_covers=_bool("EMBED_COVERS", True),
             mb_contact=os.environ.get("MB_CONTACT", "unset"),
             port=int(os.environ.get("PORT", 8080)),
+            script_editor=_bool("SCRIPT_EDITOR", True),
         )

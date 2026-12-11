@@ -15,6 +15,7 @@ services:
       SETTLE_SECONDS: "30"
       EMBED_COVERS: "true"
       HOLDING_NAME: "_Holding"
+      SCRIPT_EDITOR: "true"
     volumes:
       - type: bind
         source: /DATA/AppData/orchenizer/config
@@ -42,6 +43,9 @@ services:
         - container: HOLDING_NAME
           description:
             en_us: "Name of the holding-cell folder inside your music library."
+        - container: SCRIPT_EDITOR
+          description:
+            en_us: "Allow creating/editing user scripts in Settings. Scripts run code in the container; set false if the app is reachable by people you don't trust."
       ports:
         - container: "8080"
           description:

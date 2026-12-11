@@ -175,3 +175,102 @@ def test_check_only_scans_on_change(env):
     for f in d.glob("*.mp3"):
         os.utime(f, (old, old))
     assert pipe.check() and len(calls) == 4
+
+
+# ---- settings, themes, scripts ------------------------------------------------------
+def test_settings_pages_render(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    for url in ("/settings/genres", "/settings/themes", "/settings/scripts", "/settings/scripts/10_genre_downsample.py/edit"):
+        r = c.get(url)
+        assert r.status_code == 200, url
+    assert b"Genre downsampler" in c.get("/settings/scripts").data
+
+
+def test_genre_settings_save_test_and_errors(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    base = {"max_genres": "2", "unmatched": "keep", "other_name": "Misc", "tester": "polka*3, folk metal*2"}
+    r = c.post("/settings/genres", data={**base, "action": "test", "text": "Metal: metal\nFolk: folk"})
+    assert b"keyword" in r.data and b"Folk" in r.data
+    # bad line is rejected, nothing saved
+    r = c.post("/settings/genres", data={**base, "action": "save", "text": "no colon here"})
+    assert b"expected" in r.data and "Misc" not in cfg.genres_file.read_text()
+    c.post("/settings/genres", data={**base, "action": "save", "text": "Polka: polka\nMetal: metal"})
+    rules = genres.load_rules(cfg.genres_file)
+    assert rules["max_genres"] == 2 and rules["genres"] == {"Polka": ["polka"], "Metal": ["metal"]}
+    c.post("/settings/genres", data={"action": "reset"})
+    assert "Rock" in genres.load_rules(cfg.genres_file)["genres"]
+
+
+def test_new_rules_apply_through_default_script(env):
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "Album"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "Album")
+    pipe.scan()
+    rec = next(iter(pipe.store.all().values()))
+    assert rec["genres"] == ["Rock"]
+    c = app.test_client()
+    c.post("/settings/genres", data={"action": "save", "max_genres": "1", "unmatched": "other", "other_name": "Other",
+                                     "text": "Art: art\nRock: rock"})
+    c.post("/rerun-scripts")
+    assert next(iter(pipe.store.all().values()))["genres"] == ["Rock"]  # rock (10+4) still beats art (10)
+    c.post("/settings/genres", data={"action": "save", "max_genres": "1", "unmatched": "other", "other_name": "Other",
+                                     "text": "Art: art rock\nRock: rock"})
+    c.post("/rerun-scripts")
+    assert next(iter(pipe.store.all().values()))["genres"] == ["Art"]   # exact keyword now wins
+
+
+def test_theme_saved(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    c.post("/settings/themes", data={"theme": "light", "custom_css": "html{--go:#f00}"})
+    page = c.get("/").data
+    assert b'data-theme="light"' in page and b"--go:#f00" in page
+    c.post("/settings/themes", data={"theme": "nonsense"})
+    assert b'data-theme="dark"' in c.get("/").data
+
+
+def test_user_scripts(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    # new script from template, then replace its code
+    assert c.post("/settings/scripts/new", data={"name": "50_mine"}).status_code == 302
+    code = ('def on_process(album, ctx):\n    album["folder_name"] += " [x]"\n'
+            'def on_filed(album, ctx):\n    open(str(ctx.config_dir / "filed.txt"), "w").write(album["dest"])\n')
+    c.post("/settings/scripts/50_mine.py/edit", data={"code": code})
+    bad = c.post("/settings/scripts/50_mine.py/edit", data={"code": "def oops(:"})
+    assert b"syntax error" in bad.data and "[x]" in (pipe.scripts.dir / "50_mine.py").read_text()
+    c.post("/settings/scripts/60_broken.py/edit", data={"code": "x=1"})  # 404: file doesn't exist yet
+    (pipe.scripts.dir / "60_broken.py").write_text("def on_process(a, c):\n    raise RuntimeError('boom')\n")
+
+    d = cfg.holding_dir / "Album"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "Album")
+    pipe.scan()
+    rec = next(iter(pipe.store.all().values()))
+    assert rec["status"] == "review" and rec["folder_name"].endswith("[x]")      # script ran
+    assert any("boom" in n for n in rec["notes"]) and rec["genres"] == ["Rock"]  # bad script isolated
+    c.post(f"/album/{rec['id']}/approve", data={"artist": "Radiohead", "folder": "Album", "genres": "Rock"})
+    assert (cfg.config_dir / "filed.txt").read_text() == "Radiohead/Album"      # on_filed ran
+
+    # disable the downsampler: falls back to the plain best genre
+    c.post("/settings/scripts/10_genre_downsample.py/toggle")
+    d2 = cfg.holding_dir / "Two"
+    d2.mkdir()
+    fake_mp3(d2 / "01.mp3", "Radiohead", "Two")
+    pipe.scan()
+    rec2 = next(r for r in pipe.store.all().values() if r["rel"] == "Two")
+    assert rec2["genres"] == ["Art Rock"]
+
+
+def test_script_guards(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    assert c.post("/settings/scripts/new", data={"name": "../evil"}).status_code == 400
+    assert c.get("/settings/scripts/..%2Fx.py/edit").status_code in (400, 404)
+    cfg.script_editor = False
+    assert c.get("/settings/scripts/10_genre_downsample.py/edit").status_code == 403
+    assert c.post("/settings/scripts/new", data={"name": "a"}).status_code == 403
+    assert c.get("/settings/scripts").status_code == 200   # listing still works read-only

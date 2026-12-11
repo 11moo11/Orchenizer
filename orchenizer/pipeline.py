@@ -85,8 +85,8 @@ def find_cover(root: Path) -> Path | None:
 
 
 class Pipeline:
-    def __init__(self, cfg: Config, store: Store, mb: MusicBrainz, default_genres: Path):
-        self.cfg, self.store, self.mb, self.default_genres = cfg, store, mb, default_genres
+    def __init__(self, cfg: Config, store: Store, mb: MusicBrainz, scripts):
+        self.cfg, self.store, self.mb, self.scripts = cfg, store, mb, scripts
         self.busy = threading.Lock()
         self.status = "idle"
         self.last_fp: str | None = None
@@ -196,8 +196,6 @@ class Pipeline:
                 notes.append("No cover art found")
 
             candidates = mb_genres or [(g_, 1) for g_ in t.genres]
-            rules = genre_mod.load_rules(self.cfg.genres_file, self.default_genres)
-            new_genres = genre_mod.downsample(candidates, rules)
 
             use_artist = (mb_rel.artist if mb_rel and artist == "Unknown Artist" else artist)
             existing = artists.list_artists(self.cfg.music_dir, self.cfg.holding_dir)
@@ -205,7 +203,7 @@ class Pipeline:
             rec.update(
                 status="review",
                 artist=use_artist, album=album, year=t.year or (mb_rel.year if mb_rel else ""),
-                tracks=len(files), old_genres=t.genres, genres=new_genres,
+                tracks=len(files), old_genres=t.genres, genres=[],
                 raw_genres=[x for x, _ in candidates],
                 mb={"id": mb_rel.mbid, "score": mb_rel.score, "title": mb_rel.title} if mb_rel else None,
                 cover=cover.name if cover else None, cover_abs=str(cover) if cover else None,
@@ -214,7 +212,11 @@ class Pipeline:
                 dest_is_new=m.folder is None, match_score=m.score, candidates=m.candidates,
                 folder_name=artists.sanitize(album) if loose else root.name,
                 files=[str(f.relative_to(self.cfg.holding_dir)) for f in files],
+                genre_candidates=[[n, w] for n, w in candidates],
             )
+            rec["genres"] = genre_mod.core_default(candidates)
+            self.scripts.run("on_process", rec)   # user scripts (incl. the genre downsampler)
+            rec["genres"] = [str(x) for x in rec.get("genres") or []]
         except Exception as e:  # keep one bad album from blocking the queue
             log.exception("processing %s failed", rel)
             rec["notes"].append(f"Processing failed: {e}")
@@ -280,7 +282,20 @@ class Pipeline:
             self._prune_empty(root.parent)
         rec.update(status="moved", dest=str(dest.relative_to(self.cfg.music_dir)))
         self.store.put(aid, rec)
+        self.scripts.run("on_filed", dict(rec))
         return rec["dest"]
+
+    def rerun_scripts(self) -> int:
+        """Re-apply user scripts to albums already waiting for review (e.g. after editing genre rules)."""
+        n = 0
+        for rec in self.store.all().values():
+            if rec["status"] == "review" and "genre_candidates" in rec:
+                rec["genres"] = genre_mod.core_default([tuple(c) for c in rec["genre_candidates"]])
+                self.scripts.run("on_process", rec)
+                rec["genres"] = [str(x) for x in rec.get("genres") or []]
+                self.store.put(rec["id"], rec)
+                n += 1
+        return n
 
     def skip(self, aid: str) -> None:
         rec = self.store.get(aid)

@@ -1,22 +1,6 @@
-<!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orchenizer</title>
-<style>
- :root{color-scheme:dark light}
- body{font:15px system-ui,sans-serif;max-width:980px;margin:0 auto;padding:1rem;background:#15171a;color:#e6e6e6}
- h1{margin:.2rem 0}.muted{color:#8b929a}.bar{display:flex;gap:.6rem;align-items:center;margin:.8rem 0}
- .card{display:flex;gap:1rem;background:#1e2126;border:1px solid #2b3036;border-radius:10px;padding:.9rem;margin:.8rem 0}
- .art{width:140px;height:140px;flex:none;border-radius:6px;background:#2b3036;object-fit:cover;display:flex;align-items:center;justify-content:center;color:#8b929a;font-size:12px}
- form.row{display:grid;grid-template-columns:90px 1fr;gap:.35rem .6rem;align-items:center;flex:1}
- input[type=text]{width:100%;box-sizing:border-box;padding:.35rem;background:#15171a;color:inherit;border:1px solid #3a4048;border-radius:5px}
- button{padding:.4rem .9rem;border-radius:6px;border:1px solid #3a4048;background:#2b3036;color:inherit;cursor:pointer}
- button.go{background:#2f6f4f;border-color:#2f6f4f}.tag{font-size:12px;padding:1px 7px;border-radius:9px;background:#2b3036}
- .new{background:#6f5a2f}.match{background:#2f4f6f}.note{color:#d9a441;font-size:13px}.flash{background:#2b3036;padding:.5rem .8rem;border-radius:6px;margin:.4rem 0}
- .actions{grid-column:1/-1;display:flex;gap:.5rem;align-items:center}
-</style>
-<h1>Orchenizer</h1>
+{% extends "base.html" %}
+{% block body %}
 <div class="muted">Holding cell: <code>{{ holding }}</code> · {{ status }}</div>
-{% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
 <div class="bar">
  <form method="post" action="/scan"><button>Scan now</button></form>
  {% if review %}<form method="post" action="/approve-all" onsubmit="return confirm('File every album below with its proposed settings?')"><button class="go">Approve all ({{ review|length }})</button></form>{% endif %}
@@ -52,3 +36,5 @@
  <form method="post" action="/album/{{ r.id }}/reprocess"><button>Reprocess</button></form></div>{% endfor %}{% endif %}
 
 {% if moved %}<h2>Recently filed</h2>{% for r in moved %}<div class="muted">✓ {{ r.rel }} → {{ r.dest }}</div>{% endfor %}{% endif %}
+
+{% endblock %}

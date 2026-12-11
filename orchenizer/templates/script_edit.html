@@ -1,0 +1,12 @@
+{% extends "settings_base.html" %}
+{% block tab %}
+<form method="post" class="box">
+ <h3>{{ name }}</h3>
+ <textarea name="code" rows="28" spellcheck="false" style="tab-size:4">{{ code }}</textarea>
+ <div class="bar"><button class="go">Save</button><a href="/settings/scripts"><button type="button">Cancel</button></a>
+  <span style="flex:1"></span>
+  {% if has_default %}<button formaction="/settings/scripts/{{ name }}/reset" onclick="return confirm('Replace your version with the shipped one?')">Restore shipped version</button>{% endif %}
+  <button formaction="/settings/scripts/{{ name }}/delete" class="danger" onclick="return confirm('Delete {{ name }}?')">Delete</button></div>
+ <p class="muted">Saving checks the syntax first. Runtime errors show on the album card and in the script log.</p>
+</form>
+{% endblock %}

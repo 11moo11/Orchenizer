@@ -5,35 +5,47 @@ from pathlib import Path
 
 from flask import Flask, abort, flash, redirect, render_template, request, send_file, url_for
 
-from . import artists
+from . import artists, genres, scripts as scripts_mod, themes
 from .config import Config
 from .musicbrainz import MusicBrainz
 from .pipeline import Pipeline
+from .settings import Settings
 from .store import Store
 
-DEFAULT_GENRES = Path(__file__).resolve().parent.parent / "defaults" / "genres.yml"
+PKG = Path(__file__).resolve().parent
+DEFAULT_GENRES = PKG.parent / "defaults" / "genres.yml"
 if not DEFAULT_GENRES.exists():  # running from a source checkout
-    DEFAULT_GENRES = Path(__file__).resolve().parent.parent / "config" / "genres.yml"
+    DEFAULT_GENRES = PKG.parent / "config" / "genres.yml"
 
 
 def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     cfg = cfg or Config.from_env()
-    pipe = Pipeline(cfg, Store(cfg.state_file), mb or MusicBrainz(cfg.mb_contact), DEFAULT_GENRES)
+    settings = Settings(cfg.config_dir / "settings.json")
+    rules_fn = lambda: genres.load_rules(cfg.genres_file, DEFAULT_GENRES)  # noqa: E731
+    scripts = scripts_mod.ScriptManager(cfg, settings, rules_fn, PKG / "default_scripts")
+    pipe = Pipeline(cfg, Store(cfg.state_file), mb or MusicBrainz(cfg.mb_contact), scripts)
     app = Flask(__name__)
     app.secret_key = "orchenizer-local"  # only used for flash messages
 
     def bg(fn, *a):
         threading.Thread(target=fn, args=a, daemon=True).start()
 
+    @app.context_processor
+    def inject():
+        s = settings.get()
+        theme = s["theme"] if s["theme"] in themes.THEMES else "dark"
+        return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"]}
+
     @app.get("/health")
     def health():
         return "ok"
 
+    # ---- review queue -------------------------------------------------------------
     @app.get("/")
     def index():
         recs = sorted(pipe.store.all().values(), key=lambda r: r["rel"].lower())
         return render_template(
-            "index.html",
+            "index.html", page="review",
             review=[r for r in recs if r["status"] == "review"],
             problems=[r for r in recs if r["status"] in ("error", "skipped")],
             moved=[r for r in recs if r["status"] == "moved"][-10:],
@@ -88,6 +100,140 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         if not any(a in path.parents for a in allowed) or not path.is_file():
             abort(404)
         return send_file(path)
+
+    # ---- settings -----------------------------------------------------------------
+    @app.get("/settings")
+    def settings_home():
+        return redirect(url_for("settings_genres"))
+
+    @app.route("/settings/genres", methods=["GET", "POST"])
+    def settings_genres():
+        rules, tester, result = rules_fn(), "", None
+        form = {"text": genres.to_text(rules), "max_genres": rules["max_genres"],
+                "unmatched": rules["unmatched"], "other_name": rules["other_name"]}
+        if request.method == "POST":
+            action = request.form.get("action")
+            if action == "reset":
+                (cfg.genres_file).write_text(DEFAULT_GENRES.read_text())
+                flash("Genre rules reset to the defaults")
+                return redirect(url_for("settings_genres"))
+            form = {k: request.form.get(k, "") for k in ("text", "max_genres", "unmatched", "other_name")}
+            tester = request.form.get("tester", "")
+            parsed, errors = genres.parse_text(form["text"])
+            try:
+                n = int(form["max_genres"])
+                if not 1 <= n <= 10:
+                    raise ValueError
+            except ValueError:
+                errors.append("'Genres to keep' must be a number from 1 to 10")
+                n = 1
+            if form["unmatched"] not in ("other", "keep", "leave"):
+                errors.append("Invalid 'when nothing matches' choice")
+            new = {"max_genres": n, "unmatched": form["unmatched"], "other_name": form["other_name"].strip() or "Other",
+                   "genres": parsed}
+            for e in errors:
+                flash(e)
+            if not errors and action == "save":
+                genres.save_rules(cfg.genres_file, new)
+                flash("Saved. Use 'Re-run scripts' to apply it to albums already waiting for review.")
+                return redirect(url_for("settings_genres"))
+            if not errors and action == "test":
+                cands = []
+                for part in tester.replace("\n", ",").split(","):
+                    name, _, w = part.strip().partition("*")
+                    if name.strip():
+                        cands.append((name.strip(), int(w) if w.strip().isdigit() else 1))
+                result = {"cands": cands, "scores": genres.score(cands, new),
+                          "final": genres.downsample(cands, new), "rules": new}
+        return render_template("settings_genres.html", page="settings", tab="genres", form=form,
+                               tester=tester, result=result)
+
+    @app.route("/settings/themes", methods=["GET", "POST"])
+    def settings_themes():
+        if request.method == "POST":
+            choice = request.form.get("theme", "dark")
+            settings.update(theme=choice if choice in themes.THEMES else "dark",
+                            custom_css=request.form.get("custom_css", ""))
+            flash("Theme saved")
+            return redirect(url_for("settings_themes"))
+        return render_template("settings_themes.html", page="settings", tab="themes",
+                               themes=themes.THEMES, current=settings.get())
+
+    @app.get("/settings/scripts")
+    def settings_scripts():
+        return render_template("settings_scripts.html", page="settings", tab="scripts",
+                               items=scripts.listing(), errors=list(scripts.errors)[::-1],
+                               editor=cfg.script_editor, tmpl=scripts_mod.TEMPLATE)
+
+    def need_editor():
+        if not cfg.script_editor:
+            abort(403, "Script editing is turned off (SCRIPT_EDITOR=false)")
+
+    def valid_name(name: str) -> str:
+        if not scripts_mod.NAME_RE.match(name):
+            abort(400, "Script names may only use letters, numbers, - and _ and must end in .py")
+        return name
+
+    @app.post("/settings/scripts/<name>/toggle")
+    def script_toggle(name):
+        off = set(settings.get()["scripts_disabled"])
+        off.symmetric_difference_update({valid_name(name)})
+        settings.update(scripts_disabled=sorted(off))
+        return redirect(url_for("settings_scripts"))
+
+    @app.route("/settings/scripts/<name>/edit", methods=["GET", "POST"])
+    def script_edit(name):
+        need_editor()
+        path = scripts.dir / valid_name(name)
+        if request.method == "POST":
+            code = request.form["code"].replace("\r\n", "\n")
+            try:
+                compile(code, name, "exec")
+            except SyntaxError as e:
+                flash(f"Not saved - syntax error on line {e.lineno}: {e.msg}")
+                return render_template("script_edit.html", page="settings", tab="scripts", name=name,
+                                       code=code, has_default=scripts.has_default(name))
+            scripts.dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(code)
+            flash(f"Saved {name}")
+            return redirect(url_for("settings_scripts"))
+        if not path.exists():
+            abort(404)
+        return render_template("script_edit.html", page="settings", tab="scripts", name=name,
+                               code=path.read_text(), has_default=scripts.has_default(name))
+
+    @app.post("/settings/scripts/new")
+    def script_new():
+        need_editor()
+        name = request.form.get("name", "").strip()
+        name = valid_name(name if name.endswith(".py") else name + ".py")
+        path = scripts.dir / name
+        if path.exists():
+            flash(f"{name} already exists")
+            return redirect(url_for("settings_scripts"))
+        scripts.dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(scripts_mod.TEMPLATE)
+        return redirect(url_for("script_edit", name=name))
+
+    @app.post("/settings/scripts/<name>/delete")
+    def script_delete(name):
+        need_editor()
+        (scripts.dir / valid_name(name)).unlink(missing_ok=True)
+        flash(f"Deleted {name}")
+        return redirect(url_for("settings_scripts"))
+
+    @app.post("/settings/scripts/<name>/reset")
+    def script_reset(name):
+        need_editor()
+        if scripts.has_default(valid_name(name)):
+            scripts.reset_default(name)
+            flash(f"{name} restored to the shipped version")
+        return redirect(url_for("settings_scripts"))
+
+    @app.post("/rerun-scripts")
+    def rerun_scripts():
+        flash(f"Re-ran scripts on {pipe.rerun_scripts()} waiting album(s)")
+        return redirect(request.referrer or url_for("index"))
 
     return app, pipe
 

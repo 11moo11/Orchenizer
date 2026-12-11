@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="tabs">
+ <a href="/settings/genres" class="{{ 'on' if tab == 'genres' }}">Genres</a>
+ <a href="/settings/themes" class="{{ 'on' if tab == 'themes' }}">Themes</a>
+ <a href="/settings/scripts" class="{{ 'on' if tab == 'scripts' }}">Scripts</a>
+</div>
+{% block tab %}{% endblock %}
+{% endblock %}

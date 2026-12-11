@@ -1,0 +1,49 @@
+{% extends "settings_base.html" %}
+{% block tab %}
+<details class="box"><summary>How genre downsampling works</summary>
+ <ol>
+  <li>MusicBrainz reports very specific genres for an album, each with a vote count (e.g. <code>symphonic black metal</code> &times;5).</li>
+  <li>Each of <b>your genres</b> below has a list of <b>keywords</b>. A keyword scores against a source genre when:
+   it is <b>exactly equal</b> (3 points), or <b>all of its words appear</b> in the source genre (1 point):
+   keyword <code>metal</code> matches <code>symphonic black metal</code>; keyword <code>black metal</code> would score it too.</li>
+  <li>Points are multiplied by the vote count and added up per genre of yours.</li>
+  <li>The top <i>Genres to keep</i> are written to the files. Ties go to whichever is listed first.</li>
+  <li>If nothing matches, the <i>When nothing matches</i> option applies.</li>
+ </ol>
+ <p class="muted">This is done by the <b>Genre downsampler</b> script (Settings &rarr; Scripts). Edit it to change the algorithm itself.
+ Hyphens and slashes are ignored when comparing, so <code>hip-hop</code> = <code>hip hop</code>. Use the tester below to see exactly why a result came out.</p>
+</details>
+
+<form method="post" class="box">
+ <div class="fields">
+  <label>Genres to keep</label><input type="number" min="1" max="10" name="max_genres" value="{{ form.max_genres }}">
+  <label>When nothing matches</label>
+  <select name="unmatched">
+   <option value="other" {{ 'selected' if form.unmatched == 'other' }}>Write the "Other" name below</option>
+   <option value="keep" {{ 'selected' if form.unmatched == 'keep' }}>Keep the best original genre</option>
+   <option value="leave" {{ 'selected' if form.unmatched == 'leave' }}>Leave the genre tag untouched</option>
+  </select>
+  <label>"Other" name</label><input type="text" name="other_name" value="{{ form.other_name }}">
+ </div>
+ <h3>Your genres</h3>
+ <p class="muted">One per line: <code>Genre name: keyword, keyword, ...</code> &middot; order matters for ties (first wins)</p>
+ <textarea name="text" rows="18" spellcheck="false">{{ form.text }}</textarea>
+ <h3>Test it</h3>
+ <p class="muted">Enter genres as MusicBrainz might return them, comma separated. Add <code>*5</code> for a vote count, e.g.
+  <code>symphonic black metal*5, folk metal*2</code>. Tests what is in the box above, saved or not.</p>
+ <input type="text" name="tester" value="{{ tester }}" placeholder="shoegaze*8, dream pop*3">
+ <div class="bar"><button class="go" name="action" value="save">Save</button>
+  <button name="action" value="test">Test</button>
+  <button name="action" value="reset" class="danger" formnovalidate onclick="return confirm('Replace your genre rules with the defaults?')">Reset to defaults</button>
+  <span style="flex:1"></span>
+  <button formaction="/rerun-scripts" formnovalidate title="Apply the saved rules to albums waiting in the Review tab">Re-run scripts on waiting albums</button></div>
+</form>
+
+{% if result %}<div class="box"><h3>Result: {{ result.final|join(', ') or '(tag left untouched)' }}</h3>
+ {% if result.scores %}<table><tr><th>Genre</th><th>Score</th><th>Why</th></tr>
+ {% for g, v in result.scores.items()|sort(attribute='1.score', reverse=true) %}
+  <tr><td><b>{{ g }}</b>{% if g in result.final %} &#10003;{% endif %}</td><td>{{ v.score }}</td>
+  <td>{% for raw, kw, kind, pts in v.hits %}<code>{{ raw }}</code> &larr; keyword <code>{{ kw }}</code> ({{ kind }}, {{ pts }} pt){% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endfor %}</table>
+ {% else %}<p class="muted">No keyword matched any of: {{ result.cands|map(attribute=0)|join(', ') or '(nothing entered)' }}</p>{% endif %}
+</div>{% endif %}
+{% endblock %}
