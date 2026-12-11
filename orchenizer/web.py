@@ -40,11 +40,15 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     def bg(fn, *a):
         threading.Thread(target=fn, args=a, daemon=True).start()
 
+    def counts() -> dict:
+        recs = [r for r in pipe.store.all().values() if r["status"] in ("review", "error")]
+        return {"review": len(recs), "errors": sum(1 for r in recs if is_errored(r))}
+
     @app.context_processor
     def inject():
         s = settings.get()
         theme = s["theme"] if s["theme"] in themes.THEMES else themes.DEFAULT_THEME
-        return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"],
+        return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"], "counts": counts(),
                 "script_tabs": scripts.tabs(), "ver": __version__}
 
     @app.get("/health")
@@ -93,7 +97,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     def api_status():
         job, last = pipe.job, pipe.last_job
         bad = sum(1 for i in last["ids"] if (r := pipe.store.get(i)) and is_errored(r))
-        return jsonify(job=dict(job) if job else None,
+        return jsonify(job=dict(job) if job else None, counts=counts(),
                        last={"id": last["id"], "label": last["label"], "count": last["count"], "errored": bad})
 
     @app.post("/scan")

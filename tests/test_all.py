@@ -712,7 +712,7 @@ def test_assets_are_local(env):
     assert "/static/app.css" in page and "/static/fonts.css" in page
     assert not re.search(r'(href|src)=["\']https?://(?!musicbrainz)', page)           # nothing loaded from other sites
     css = c.get("/static/fonts.css")
-    assert css.status_code == 200 and b"Shrikhand" in css.data
+    assert css.status_code == 200 and b"Doto" in css.data and b"DM Mono" in css.data
     for font in re.findall(r"/static/fonts/[\w.-]+\.woff2", css.data.decode()):
         r = c.get(font)
         assert r.status_code == 200 and r.data[:4] == b"wOF2", font

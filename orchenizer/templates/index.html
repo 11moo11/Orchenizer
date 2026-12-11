@@ -1,23 +1,21 @@
 {% extends "base.html" %}
 {% block body %}
 
-<div class="room"><form method="post" action="/scan"><button title="Look for new albums in the Green Room right now">Rescan Green Room</button></form></div>
+<div class="room"><span class="legend">Green Room</span><form method="post" action="/scan"><button title="Look for new albums in the Green Room right now"><i class="led"></i><span class="kt">Rescan Green Room</span></button></form></div>
 
 <form method="post" id="bulk">
 <div class="toolbar">
- <div class="grp">
-  <button type="button" id="selAll">Select All</button>
-  <button type="button" id="selNone">Deselect All</button>
-  <button type="button" id="selErr">Select Errored</button>
- </div>
+ <div class="col"><span class="legend">Select<span class="meter"><small>SEL</small><b id="count">00</b></span></span><div class="grp">
+  <button type="button" id="selAll"><span class="kt">Select All</span></button>
+  <button type="button" id="selNone"><span class="kt">Deselect All</span></button>
+  <button type="button" id="selErr"><span class="kt">Select Errored</span></button>
+ </div></div>
  <span class="sep" role="separator"></span>
- <div class="grp">
-  <button id="btnRe" formaction="/reprocess-selected" disabled>Reprocess (0)</button>
-  <button id="btnMb" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums">Look up on MusicBrainz (0)</button>
-  <button class="go" id="btnApprove" formaction="/approve-selected" disabled>Approve and file (0)</button>
- </div>
- <span class="sp"></span>
- <span class="count" id="count">0 selected</span>
+ <div class="col"><span class="legend">Actions</span><div class="grp">
+  <button id="btnRe" formaction="/reprocess-selected" disabled><i class="led"></i><span class="kt">Reprocess (0)</span></button>
+  <button id="btnMb" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums"><i class="led"></i><span class="kt">Look up on MusicBrainz (0)</span></button>
+  <button class="go" id="btnApprove" formaction="/approve-selected" disabled><i class="led"></i><span class="kt">Approve and file (0)</span></button>
+ </div></div>
 </div>
 <datalist id="artists">{% for a in existing %}<option value="{{ a }}">{% endfor %}</datalist>
 
@@ -72,11 +70,11 @@
       c.classList.toggle('sel', on);
       if (on) { n++; if (c.dataset.status === 'review') ready++; }
     });
-    document.getElementById('count').textContent = n + ' selected';
+    document.getElementById('count').textContent = String(n).padStart(2, '0');
     const a = document.getElementById('btnApprove'), r = document.getElementById('btnRe');
-    a.textContent = 'Approve and file (' + ready + ')'; a.disabled = ready === 0;
-    r.textContent = 'Reprocess (' + n + ')'; r.disabled = n === 0;
-    const m = document.getElementById('btnMb'); m.textContent = 'Look up on MusicBrainz (' + n + ')'; m.disabled = n === 0;
+    a.querySelector('.kt').textContent = 'Approve and file (' + ready + ')'; a.disabled = ready === 0;
+    r.querySelector('.kt').textContent = 'Reprocess (' + n + ')'; r.disabled = n === 0;
+    const m = document.getElementById('btnMb'); m.querySelector('.kt').textContent = 'Look up on MusicBrainz (' + n + ')'; m.disabled = n === 0;
   }
   function setAll(fn) { cards.forEach((c, i) => boxes[i].checked = fn(c)); refresh(); }
   document.getElementById('selAll').onclick = () => setAll(() => true);
