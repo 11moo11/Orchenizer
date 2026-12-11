@@ -4,7 +4,7 @@ A Docker app that tidies new music before it enters your library.
 
 ```
 Music/                      <- mounted at /music (your library root)
-├── _Holding/               <- the holding cell: drop album folders here
+├── _Holding/               <- the Green Room: drop album folders here
 │   └── OK Computer/
 ├── Radiohead/
 │   └── Pablo Honey/
@@ -13,7 +13,7 @@ Music/                      <- mounted at /music (your library root)
 
 ## Workflow
 
-1. **Drop** album folders into `_Holding/`.
+1. **Drop** album folders into the Green Room (`_Holding/`).
 2. **Process** (automatic when something new appears, or "Scan now"): reads tags, finds the release on
    MusicBrainz, downloads cover art from the Cover Art Archive *only if the album has none*, and collapses
    MusicBrainz's specific genres onto your own list (`/config/genres.yml`). Nothing in the files changes yet.
@@ -35,7 +35,7 @@ Safety: an existing destination is never overwritten, and short names (4 charact
 Paste `docker-compose.yml` into **App Store -> Custom Install -> Import** (set `MB_CONTACT` to your email first).
 It pulls `ghcr.io/11moo11/orchenizer:latest`, which a GitHub Action (`.github/workflows/docker.yml`) rebuilds and
 publishes on every push. When a new image is out, Zima shows an update for the app; press the button.
-The library is mounted from `/DATA/Media/Music` (holding cell `_Holding` is created automatically) and settings
+The library is mounted from `/DATA/Media/Music` (the Green Room folder `_Holding` is created automatically) and settings
 live in `/DATA/AppData/orchenizer/config`; change those paths if yours differ.
 
 One-time GitHub step: after the first workflow run, open the repo's **Packages -> orchenizer -> Package settings**
@@ -72,7 +72,7 @@ your LAN, and set `SCRIPT_EDITOR=false` to disable creating/editing scripts (tog
 | `SCAN_INTERVAL` | `30` | Seconds between cheap change checks (file names/sizes/times only; tags are read only when something changed). `0` = manual only |
 | `SETTLE_SECONDS` | `30` | A scan waits until the newest file has been untouched this long, so half-finished downloads aren't processed |
 | `EMBED_COVERS` | `true` | Embed cover art in mp3/flac/m4a on approval (a `cover.jpg` is kept regardless) |
-| `HOLDING_NAME` | `_Holding` | Holding folder name inside the library |
+| `HOLDING_NAME` | `_Holding` | Folder name of the Green Room inside the library |
 | `SCRIPT_EDITOR` | `true` | Allow creating/editing user scripts from the web UI |
 
 Genre rules are edited on the Settings page (stored in `/config/genres.yml`).

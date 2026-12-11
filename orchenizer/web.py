@@ -78,18 +78,10 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         rec = pipe.store.get(aid)
         return pipe.approve(
             aid,
-            form.get(f"artist_{aid}") or form.get("artist") or rec["dest_artist"],
-            form.get(f"folder_{aid}") or form.get("folder") or rec["folder_name"],
-            form.get(f"genres_{aid}", form.get("genres", "; ".join(rec["genres"]))),
+            form.get(f"artist_{aid}") or rec["dest_artist"],
+            form.get(f"folder_{aid}") or rec["folder_name"],
+            form.get(f"genres_{aid}", "; ".join(rec["genres"])),
         )
-
-    @app.post("/album/<aid>/approve")
-    def approve(aid):
-        try:
-            flash(f"Filed under {file_one(aid, request.form)}", "success")
-        except Exception as e:
-            flash(f"Could not file album: {e}", "error")
-        return redirect(url_for("index"))
 
     @app.post("/approve-selected")
     def approve_selected():
@@ -113,11 +105,6 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         ids = [i for i in request.form.getlist("sel") if pipe.store.get(i)]
         bg(pipe.reprocess_many, ids)
         flash(f"Reprocessing {len(ids)} album(s)", "info")
-        return redirect(url_for("index"))
-
-    @app.post("/album/<aid>/reprocess")
-    def reprocess(aid):
-        bg(pipe.reprocess_many, [aid])
         return redirect(url_for("index"))
 
     @app.get("/album/<aid>/cover")

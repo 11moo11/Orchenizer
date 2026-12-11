@@ -30,6 +30,12 @@ def test_artist_matching():
     assert m.folder is None
 
 
+def sel(rec, artist, folder, genres):
+    """Form data that selects one album and carries its (possibly edited) fields."""
+    i = rec["id"]
+    return {"sel": i, f"artist_{i}": artist, f"folder_{i}": folder, f"genres_{i}": genres}
+
+
 def fake_mp3(path: Path, artist, album, genre="Rock"):
     path.write_bytes((b"\xff\xfb\x90\x00" + b"\x00" * 413) * 20)
     t = mutagen.File(path, easy=True)
@@ -78,21 +84,20 @@ def test_end_to_end(env):
     assert ok["genres"] == ["Rock"] and ok["cover_state"] == "downloaded"
     assert recs["Disc Album"]["dest_is_new"] and recs["Disc Album"]["tracks"] == 2
 
-    # Holding cell is untouched until approval
+    # the Green Room is untouched until approval
     assert (d / "01.mp3").exists() and not (cfg.music_dir / "Radiohead" / "OK Computer").exists()
     c = app.test_client()
     assert c.get("/").status_code == 200
     assert c.get(f"/album/{ok['id']}/cover").status_code == 200
 
-    c.post(f"/album/{ok['id']}/approve", data={"artist": "Radiohead", "folder": "OK Computer", "genres": "Art Rock; Rock"})
+    c.post("/approve-selected", data=sel(ok, "Radiohead", "OK Computer", "Art Rock; Rock"))
     out = cfg.music_dir / "Radiohead" / "OK Computer"
     assert (out / "01.mp3").exists() and not d.exists()
     tags = mutagen.File(out / "01.mp3", easy=True)
     assert tags["genre"] == ["Art Rock", "Rock"]
     assert any(k.startswith("APIC") for k in mutagen.File(out / "01.mp3").tags.keys())
 
-    pid = recs["Disc Album"]["id"]
-    c.post(f"/album/{pid}/approve", data={"artist": "Portishead", "folder": "Dummy", "genres": "Electronic"})
+    c.post("/approve-selected", data=sel(recs["Disc Album"], "Portishead", "Dummy", "Electronic"))
     assert (cfg.music_dir / "Portishead" / "Dummy" / "CD1" / "01.mp3").exists()
     assert list(cfg.holding_dir.iterdir()) == []
 
@@ -142,7 +147,7 @@ def test_loose_files(env):
     c = app.test_client()
     assert c.get("/").status_code == 200
     for r in (ok, dummy):
-        c.post(f"/album/{r['id']}/approve", data={"artist": r["dest_artist"], "folder": r["folder_name"], "genres": "Rock"})
+        c.post("/approve-selected", data=sel(r, r["dest_artist"], r["folder_name"], "Rock"))
     assert (cfg.music_dir / "Radiohead" / "OK Computer" / "a1.mp3").exists()
     assert (cfg.music_dir / "Radiohead" / "OK Computer" / "cover.png").exists()
     assert (cfg.music_dir / "Portishead" / "Dummy" / "Disc 1" / "b1.mp3").exists()
@@ -252,7 +257,7 @@ def test_user_scripts(env):
     rec = next(iter(pipe.store.all().values()))
     assert rec["status"] == "review" and rec["folder_name"].endswith("[x]")      # script ran
     assert any("boom" in n for n in rec["notes"]) and rec["genres"] == ["Rock"]  # bad script isolated
-    c.post(f"/album/{rec['id']}/approve", data={"artist": "Radiohead", "folder": "Album", "genres": "Rock"})
+    c.post("/approve-selected", data=sel(rec, "Radiohead", "Album", "Rock"))
     assert (cfg.config_dir / "filed.txt").read_text() == "Radiohead/Album"      # on_filed ran
 
     # disable the downsampler: falls back to the plain best genre
@@ -503,3 +508,19 @@ def test_notifications_are_toasts(env):
     page = c.post("/settings/themes", data={"theme": "light"}, follow_redirects=True).data.decode()
     assert 'id="toasts"' in page and '["success", "Theme saved"]' in page
     assert "class=\"flash\"" not in page
+
+
+def test_ui_wording_and_no_per_album_buttons(env):
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "Album"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "Album")
+    pipe.scan()
+    rec = next(iter(pipe.store.all().values()))
+    c = app.test_client()
+    page = c.get("/").data.decode()
+    assert "Green Room" in page and "olding cell" not in page
+    assert page.index("Green Room:") < page.index('action="/scan"') < page.index('id="bulk"')   # Scan now sits by the room
+    assert f"/album/{rec['id']}/approve" not in page and f"/album/{rec['id']}/reprocess" not in page
+    assert "Approve &amp; file" not in page
+    assert c.post(f"/album/{rec['id']}/approve").status_code == 404

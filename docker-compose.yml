@@ -42,7 +42,7 @@ services:
             en_us: "Also embed cover art inside the audio files when you approve an album."
         - container: HOLDING_NAME
           description:
-            en_us: "Name of the holding-cell folder inside your music library."
+            en_us: "Name of the Green Room folder (where new albums wait for review) inside your music library."
         - container: SCRIPT_EDITOR
           description:
             en_us: "Allow creating/editing user scripts in Settings. Scripts run code in the container; set false if the app is reachable by people you don't trust."
@@ -56,7 +56,7 @@ services:
             en_us: "App settings, genre rules (genres.yml) and review state"
         - container: /music
           description:
-            en_us: "Your music library root. The holding cell is the _Holding folder inside it."
+            en_us: "Your music library root. The Green Room (where new albums wait for review) is the _Holding folder inside it."
 x-casaos:
   architectures:
     - amd64

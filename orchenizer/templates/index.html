@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <style>
+ .room{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 .6rem}.room form{margin:0}
  .toolbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:.6rem 0;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
  .toolbar .sp{flex:1}.toolbar .count{color:var(--muted);margin-right:.3rem}
  button:disabled{opacity:.4;cursor:not-allowed}
@@ -12,7 +13,8 @@
  .card .body{flex:1;min-width:0}
 </style>
 
-<div class="muted">Holding cell: <code>{{ holding }}</code></div>
+<div class="room"><span class="muted">Green Room:</span> <code>{{ holding }}</code>
+ <form method="post" action="/scan"><button title="Look for new albums in the Green Room right now">Scan now</button></form></div>
 {% if mb_contact_unset %}<script>if (!sessionStorage.getItem('mbWarn')) toast({id: 'mbcontact', kind: 'warn', ms: 0, title: 'MB_CONTACT is not set',
   text: 'MusicBrainz throttles anonymous clients with 503 errors. Set MB_CONTACT to a real email or website in the app\'s environment settings and restart.'});
 document.addEventListener('click', e => { if (e.target.closest('.toast .x')) sessionStorage.setItem('mbWarn', '1'); });</script>{% endif %}
@@ -26,7 +28,6 @@ document.addEventListener('click', e => { if (e.target.closest('.toast .x')) ses
  <button id="btnRe" formaction="/reprocess-selected" disabled>Reprocess (0)</button>
  <span class="sp"></span>
  <span class="count" id="count">0 selected</span>
- <button type="submit" formaction="/scan" formnovalidate title="Look for new albums in the holding cell">Scan now</button>
 </div>
 <datalist id="artists">{% for a in existing %}<option value="{{ a }}">{% endfor %}</datalist>
 
@@ -48,12 +49,9 @@ document.addEventListener('click', e => { if (e.target.closest('.toast .x')) ses
    <span class="muted">was: {{ r.old_genres|join(', ') or '—' }} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}</span></div>
   <b>Cover</b><span>{{ r.cover_state or 'none' }}{% if r.mb %} · <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">MusicBrainz match ({{ r.mb.score }})</a>{% endif %}</span>
   {% for n in r.notes %}<span></span><span class="note">⚠ {{ n }}</span>{% endfor %}
-  <div style="grid-column:1/-1;display:flex;gap:.5rem">
-   <button class="go" formaction="/album/{{ r.id }}/approve">Approve &amp; file</button>
-   <button formaction="/album/{{ r.id }}/reprocess">Reprocess</button></div>
  </div></div>
 </div>
-{% else %}<p class="muted">Nothing waiting. Drop album folders into the holding cell and scan.</p>{% endfor %}
+{% else %}<p class="muted">Nothing waiting. Drop album folders into the Green Room and they'll show up here.</p>{% endfor %}
 
 {% if problems %}<h2>Needs attention</h2>
 {% for r in problems %}
@@ -61,7 +59,6 @@ document.addEventListener('click', e => { if (e.target.closest('.toast .x')) ses
  <input type="checkbox" class="chk" name="sel" value="{{ r.id }}" aria-label="Select {{ r.rel }}">
  <div class="body"><b>{{ r.rel }}</b> <span class="tag">error</span>
   {% for n in r.notes %}<div class="note">{{ n }}</div>{% endfor %}</div>
- <button formaction="/album/{{ r.id }}/reprocess">Reprocess</button>
 </div>{% endfor %}{% endif %}
 </form>
 

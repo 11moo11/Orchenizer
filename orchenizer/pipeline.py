@@ -1,4 +1,4 @@
-"""Holding cell -> proposal -> (user review) -> library."""
+"""Green Room -> proposal -> (user review) -> library."""
 import hashlib
 import logging
 import re
@@ -38,7 +38,7 @@ def album_id(rel: str) -> str:
 
 
 def discover(holding: Path) -> list[Group]:
-    """Find albums in the holding cell.
+    """Find albums in the Green Room.
 
     A folder holding one album is moved as-is (multi-disc subfolders roll up to the parent).
     Loose files, and folders mixing several albums, are grouped by their album tag instead.
