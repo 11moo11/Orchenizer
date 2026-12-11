@@ -999,3 +999,17 @@ def test_full_album_over_a_partial_copy_of_equal_quality_replaces_it(env):
     pipe.approve(r["id"], "Johnny Cash", "American VI", "Country")
     assert len(list(lib.glob("*.mp3"))) == 5
     assert list((cfg.music_dir / "_Replaced").rglob("*.mp3"))        # the partial copy was set aside, not deleted
+
+
+def test_musicbrainz_search_tolerates_punctuation_and_explains_failures():
+    from orchenizer.musicbrainz import MusicBrainz, plain_title
+    assert plain_title("American VI - Ain’t No Grave (2010)") == "American VI Ain't No Grave"
+    mb = MusicBrainz()
+    rel = {"id": "x", "title": "American VI: Ain't No Grave", "score": 70, "artist-credit": [{"name": "Johnny Cash"}],
+           "media": [{"track-count": 10}], "status": "Official"}
+    mb._json = lambda path, **kw: {"releases": [rel]}          # the search score is low, but the title is the same
+    got = mb.find_release("Johnny Cash", "American VI - Ain’t No Grave (2010)", 10)
+    assert got and got.mbid == "x"
+    rel["title"] = "Something Else Entirely"
+    assert mb.find_release("Johnny Cash", "American VI - Ain’t No Grave", 10) is None
+    assert any("Something Else Entirely" in t and "needs 85%" in t for t in mb.last_trace)

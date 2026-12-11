@@ -239,7 +239,10 @@ class Pipeline:
                     if mb_rel:
                         mb_genres = self.mb.genres(mb_rel)
                     else:
-                        notes.append("No confident MusicBrainz match")
+                        tr = getattr(self.mb, "last_trace", None) or []
+                        notes.append(f"No confident MusicBrainz match for “{album}” by “{artist}”"
+                                     + (" - " + "; ".join(tr[-2:]) if tr else "")
+                                     + ". If the tags or folder name differ from the MusicBrainz title, fix them and rescan.")
             except Exception as e:
                 rec["mb_failed"] = time.time()
                 notes.append(f"MusicBrainz lookup failed ({e}). Will retry automatically in "
@@ -267,7 +270,8 @@ class Pipeline:
                     cover.write_bytes(data)
                     cover_state = "downloaded"
             if not cover_state and lookup:
-                notes.append("No cover art found")
+                notes.append("No cover art found: " + ("MusicBrainz has no confident match to take one from" if not mb_rel else
+                             f"the MusicBrainz release has no front cover on the Cover Art Archive (https://musicbrainz.org/release/{mb_rel.mbid})"))
 
             candidates = mb_genres or [(g_, 1) for g_ in t.genres]
 

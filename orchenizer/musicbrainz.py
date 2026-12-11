@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass, field
 
 import requests
+from rapidfuzz import fuzz
 
 from . import __version__
 
@@ -51,35 +52,62 @@ class MusicBrainz:
         return r.json()
 
     def find_release(self, artist: str, album: str, tracks: int = 0) -> MBRelease | None:
-        found = self._find(artist, album, tracks)
-        cleaned = clean_title(album)
-        if not found and cleaned != album:  # "Title (Remastered)" -> "Title"
-            found = self._find(artist, cleaned, tracks)
-        return found
+        """Search in widening steps; self.last_trace says what was asked and why candidates were turned down."""
+        self.last_trace = trace = []
+        clean = clean_title(album)
+        variants = []
+        for t in (album, clean, plain_title(album), plain_title(clean)):
+            if t and t not in variants:
+                variants.append(t)
+        for t in variants:
+            found = self._find(artist, t, tracks, trace, album)
+            if found:
+                return found
+        # last resort: unquoted words, which tolerates punctuation and word order differences
+        return self._find(artist, plain_title(album), tracks, trace, album, loose=True)
 
-    def _find(self, artist: str, album: str, tracks: int = 0) -> MBRelease | None:
-        q = f'release:"{_esc(album)}"'
-        if artist and artist != "Various Artists":
-            q += f' AND artist:"{_esc(artist)}"'
-        data = self._json("release", query=q, limit=10)
-        best = None
-        for r in data.get("releases", []):
-            score = int(r.get("score", 0))
+    def _find(self, artist: str, album: str, tracks: int, trace: list, wanted: str, loose: bool = False) -> MBRelease | None:
+        if loose:
+            q = "release:(" + " ".join(_esc(w) for w in album.split()) + ")"
+            if artist and artist != "Various Artists":
+                q += " AND artist:(" + " ".join(_esc(w) for w in artist.split()) + ")"
+        else:
+            q = f'release:"{_esc(album)}"'
+            if artist and artist != "Various Artists":
+                q += f' AND artist:"{_esc(artist)}"'
+        data = self._json("release", query=q, limit=15)
+        rels = data.get("releases", [])
+        best, closest = None, None
+        for r in rels:
+            lucene = int(r.get("score", 0))
+            credit = r.get("artist-credit") or [{}]
+            who = "".join(c.get("name", "") + c.get("joinphrase", "") for c in credit)
+            t_sim = max(fuzz.ratio(plain_title(wanted).lower(), plain_title(r.get("title", "")).lower()),
+                        fuzz.ratio(plain_title(album).lower(), plain_title(r.get("title", "")).lower()))
+            a_sim = fuzz.ratio(plain_title(artist).lower(), plain_title(who).lower()) if artist and artist != "Various Artists" else 100
+            fuzzy = round((t_sim * 2 + a_sim) / 3) if t_sim >= 88 and a_sim >= 80 else 0
+            score = max(lucene, fuzzy) if lucene >= 85 or fuzzy else lucene
+            if closest is None or score > closest[0]:
+                closest = (score, r.get("title", "?"), who)
             if score < 85:
                 continue
             count = sum(m.get("track-count", 0) for m in r.get("media", []))
             # Prefer releases whose track count matches what we have on disk.
             rank = (score + (10 if tracks and count == tracks else 0), r.get("status") == "Official")
             if best is None or rank > best[0]:
-                best = (rank, r, score)
+                best = (rank, r, score, who)
+        step = "unquoted words" if loose else "exact title"
         if not best:
+            if not rels:
+                trace.append(f"{step} “{album}”: MusicBrainz returned nothing")
+            else:
+                trace.append(f"{step} “{album}”: {len(rels)} result(s), best “{closest[1]}” by {closest[2]} scored {closest[0]}% (needs 85%)")
             return None
         r = best[1]
-        credit = r.get("artist-credit") or [{}]
         return MBRelease(
             mbid=r["id"],
             rgid=(r.get("release-group") or {}).get("id"),
-            artist="".join(c.get("name", "") + c.get("joinphrase", "") for c in credit),
+            artist=best[3],
             title=r.get("title", album),
             year=(r.get("date") or "")[:4],
             score=best[2],
@@ -117,6 +145,14 @@ class MusicBrainz:
             if r.status_code == 200 and r.content:
                 return r.content, r.headers.get("Content-Type", "image/jpeg").split(";")[0]
         return None
+
+
+def plain_title(t: str) -> str:
+    """Titles as MusicBrainz tends to hold them: straight quotes, no trailing (year), no stray punctuation."""
+    t = (t or "").replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    t = re.sub(r"\s*[\(\[](?:19|20)\d\d[\)\]]\s*$", "", t)
+    t = re.sub(r"\s+[-\u2013\u2014:]\s+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def _esc(s: str) -> str:
