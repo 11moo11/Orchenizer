@@ -37,24 +37,28 @@
  <div class="jacket">{% if r.cover or r.cover_state == 'embedded' %}<img class="art" src="/album/{{ r.id }}/cover" alt="cover"
    onerror="this.outerHTML='<div class=&quot;art&quot;>cover unreadable</div>'">{% else %}<div class="art">no cover</div>{% endif %}</div>
  <div class="cap"><b>{{ r.dest_artist or r.artist }}</b><span>{{ r.folder_name }}</span></div>
- <div class="body"><div class="grid">
-  <b class="more">Source</b><span class="more">{{ r.rel }} <span class="muted">· {{ r.tracks }} tracks{% if r.year %} · {{ r.year }}{% endif %}</span></span>
-  <label>Artist</label>
-  <div><input type="text" name="artist_{{ r.id }}" value="{{ r.dest_artist }}" list="artists">
-   <div class="dest-status muted"></div></div>
-  <label>Album</label>
-  <div><input type="text" name="folder_{{ r.id }}" value="{{ r.folder_name }}">
-   {% if r.mb_state == 'skipped' %}<div class="muted more">Not looked up on MusicBrainz &mdash; select it and press <i>Look up on MusicBrainz</i> for cover art, genres and a release match.</div>
-   {% elif r.mb %}<div class="muted more">Identified on MusicBrainz as <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">&ldquo;{{ r.mb.title }}&rdquo; &#8599;</a> ({{ r.mb.score }}% match)</div>{% endif %}</div>
-  <label>Genre</label>
-  <div><input type="text" name="genres_{{ r.id }}" value="{{ r.genres|join('; ') }}">
-   <span class="muted more">was: {{ r.old_genres|join(', ') or '—' }}{% if r.mb_state != 'skipped' %} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}{% endif %}</span></div>
-  <b class="more">Cover</b><span class="more">{{ {'existing file': 'Image file already in the folder', 'embedded': 'Embedded in the audio files', 'downloaded': 'Downloaded from the Cover Art Archive'}.get(r.cover_state, 'None yet' if r.mb_state == 'skipped' else 'None found') }}</span>
-  <b class="more">Filing to</b>
-  <div class="dest more" data-info='{{ r.dest_info|tojson }}' data-tag='{{ r.artist|tojson }}' data-initial='{{ r.dest_artist|tojson }}'
-   data-score="{{ r.match_score }}" data-closest='{{ (r.candidates[0] if r.candidates else None)|tojson }}'>
-   <code class="dest-path"></code> <span class="dest-warn note"></span></div>
-  {% for n in r.notes %}<span></span><span class="note">⚠ {{ n }}</span>{% endfor %}
+<div class="body"><div class="grid">
+  <div class="gcol">
+   <div class="row src"><b>Source</b><span>{{ r.rel }} <span class="muted">· {{ r.tracks }} tracks{% if r.year %} · {{ r.year }}{% endif %}</span></span></div>
+   <div class="row"><label>Artist</label>
+    <div><input type="text" name="artist_{{ r.id }}" value="{{ r.dest_artist }}" list="artists" placeholder="Artist">
+     <div class="dest-status muted"></div></div></div>
+   <div class="row"><label>Album</label>
+    <div><input type="text" name="folder_{{ r.id }}" value="{{ r.folder_name }}" placeholder="Album">
+   {% if r.mb_state == 'skipped' %}<div class="muted hint">Not looked up on MusicBrainz &mdash; select it and press <i>Look up on MusicBrainz</i> for cover art, genres and a release match.</div>
+   {% elif r.mb %}<div class="muted hint">Identified on MusicBrainz as <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">&ldquo;{{ r.mb.title }}&rdquo; &#8599;</a> ({{ r.mb.score }}% match)</div>{% endif %}</div></div>
+  </div>
+  <div class="gcol">
+   <div class="row"><label>Genre</label>
+    <div><input type="text" name="genres_{{ r.id }}" value="{{ r.genres|join('; ') }}" placeholder="Genre">
+   <span class="muted hint">was: {{ r.old_genres|join(', ') or '—' }}{% if r.mb_state != 'skipped' %} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}{% endif %}</span></div></div>
+   <div class="row cover"><b>Cover</b><span>{{ {'existing file': 'Image file already in the folder', 'embedded': 'Embedded in the audio files', 'downloaded': 'Downloaded from the Cover Art Archive'}.get(r.cover_state, 'None yet' if r.mb_state == 'skipped' else 'None found') }}</span></div>
+   <div class="row file"><b>Filing to</b>
+    <div class="dest" data-info='{{ r.dest_info|tojson }}' data-tag='{{ r.artist|tojson }}' data-initial='{{ r.dest_artist|tojson }}'
+     data-score="{{ r.match_score }}" data-closest='{{ (r.candidates[0] if r.candidates else None)|tojson }}'>
+     <code class="dest-path"></code> <span class="dest-warn note"></span></div></div>
+   {% for n in r.notes %}<div class="row note-row"><span></span><span class="note">⚠ {{ n }}</span></div>{% endfor %}
+  </div>
  </div></div>
 </div>
 {% else %}<div class="empty" id="emptyCrate"><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>The crate&rsquo;s empty. Drop some albums in the Green Room and they&rsquo;ll show up here.</span></div>{% endfor %}
@@ -201,17 +205,19 @@
     form.classList.remove('v-list', 'v-grid', 'v-tiles'); form.classList.add('v-' + v);
     document.querySelectorAll('.vkeys button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     document.getElementById('vname').textContent = v.toUpperCase();
-    size.disabled = v === 'list'; size.closest('.fader').classList.toggle('off', v === 'list');
-    applySize();
+    view = v; size.value = sizes[v]; applySize();
     if (save) localStorage.setItem('orch.view', v);
   }
   const size = document.getElementById('vsize');
-  size.value = localStorage.getItem('orch.size') || 40;
-  function applySize() {                       // the fader maps to a column width for the current view
-    const t = size.value / 100, v = form.classList.contains('v-tiles');
-    form.style.setProperty('--tw', Math.round(v ? 110 + t * 170 : 360 + t * 220) + 'px');
+  let view = 'list', sizes = {list: 85, grid: 40, tiles: 40};
+  try { Object.assign(sizes, JSON.parse(localStorage.getItem('orch.sizes') || '{}')); } catch (e) {}
+  function applySize() {                       // one fader, three meanings: tile width, card width, or how much of each album row is shown
+    const n = +size.value, t = n / 100;
+    form.classList.remove('lv0', 'lv1', 'lv2', 'lv3', 'lv4');
+    if (view === 'list') form.classList.add('lv' + (n >= 80 ? 4 : n >= 60 ? 3 : n >= 40 ? 2 : n >= 20 ? 1 : 0));
+    else form.style.setProperty('--tw', Math.round(view === 'tiles' ? 110 + t * 170 : 360 + t * 220) + 'px');
   }
-  size.addEventListener('input', () => { applySize(); localStorage.setItem('orch.size', size.value); });
+  size.addEventListener('input', () => { sizes[view] = +size.value; applySize(); localStorage.setItem('orch.sizes', JSON.stringify(sizes)); });
   document.querySelectorAll('.vkeys button').forEach(b => b.addEventListener('click', () => { setView(b.dataset.v, true); if (window.sfx) sfx.play('on', {rate: 1 + VIEWS.indexOf(b.dataset.v) * .08}); }));
   setView(localStorage.getItem('orch.view'), false);
   applyFilter();
