@@ -90,10 +90,12 @@ def downsample(candidates: list[tuple[str, int]], rules: dict) -> list[str]:
         order = list(rules["genres"])
         ranked = sorted(scores, key=lambda c: (-scores[c]["score"], order.index(c)))
         return ranked[: int(rules["max_genres"])]
+    if not candidates:      # nothing is known about this album: don't invent a genre
+        return []
     mode = rules.get("unmatched", "other")
     if mode == "other":
         return [rules["other_name"]]
-    if mode == "keep" and candidates:
+    if mode == "keep":
         return [max(candidates, key=lambda c: c[1])[0].title()]
     return []
 

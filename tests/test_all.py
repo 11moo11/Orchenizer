@@ -595,3 +595,96 @@ def test_destination_preview(env):
     page = c.get("/").data.decode()
     assert "Filing to" in page and "Identified on MusicBrainz as" in page and "Embedded in the audio files" not in page
     assert "Downloaded from the Cover Art Archive" in page and "% match</span>" not in page
+
+
+# ---- populate-only scans and opt-in MusicBrainz lookups --------------------------------------
+class CountingMB(StubMB):
+    def __init__(self):
+        self.calls = []
+
+    def find_release(self, artist, album, tracks=0):
+        self.calls.append(album)
+        return super().find_release(artist, album, tracks)
+
+
+def wait_for(cond, n=100):
+    import time
+    for _ in range(n):
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def add_album(room, name, artist="Radiohead", genre="Rock"):
+    d = room / name
+    d.mkdir(parents=True, exist_ok=True)
+    fake_mp3(d / "01.mp3", artist, name, genre)
+
+
+def test_changing_the_folder_populates_without_musicbrainz(env):
+    cfg, app, pipe = env
+    mb = pipe.mb = CountingMB()
+    elsewhere = cfg.music_dir / "Unsorted"
+    for n in ("Alpha", "Beta", "Gamma"):
+        add_album(elsewhere, n)
+    c = app.test_client()
+    c.post("/settings/general", data={"action": "save", "room": "Unsorted"})
+    assert wait_for(lambda: len(pipe.store.all()) == 3 and pipe.job is None)
+    assert mb.calls == []                                                       # nothing sent to MusicBrainz
+    recs = list(pipe.store.all().values())
+    assert all(r["status"] == "review" and r["mb_state"] == "skipped" and not r["mb"] for r in recs)
+    assert all(r["genres"] == ["Rock"] and r["raw_genres"] == ["Rock"] for r in recs)     # from the files' own tags
+    assert all(not any("MusicBrainz" in n or "cover" in n for n in r["notes"]) for r in recs)
+    assert pipe.last_job["label"] == "Reading albums"
+    page = c.get("/").data.decode()
+    assert "Not looked up on MusicBrainz" in page and 'data-errored="1"' not in page
+    assert "Look up on MusicBrainz (" in page and "/lookup-selected" in page
+
+    # later arrivals follow the automatic setting (on by default)
+    add_album(elsewhere, "Delta")
+    pipe.check()
+    assert mb.calls == ["Delta"]
+    assert next(r for r in pipe.store.all().values() if r["rel"] == "Delta")["mb_state"] == "done"
+
+
+def test_lookup_only_the_selected_albums(env):
+    cfg, app, pipe = env
+    mb = pipe.mb = CountingMB()
+    pipe.auto_lookup = lambda: False
+    for n in ("Alpha", "Beta", "Gamma"):
+        add_album(cfg.holding_dir, n)
+    pipe.check()
+    assert mb.calls == [] and all(r["mb_state"] == "skipped" for r in pipe.store.all().values())
+
+    recs = {r["rel"]: r for r in pipe.store.all().values()}
+    app.test_client().post("/lookup-selected", data={"sel": [recs["Beta"]["id"]]})
+    assert wait_for(lambda: pipe.job is None and mb.calls == ["Beta"] and pipe.last_job["label"] == "Looking up on MusicBrainz")
+    now = {r["rel"]: r for r in pipe.store.all().values()}
+    assert now["Beta"]["mb_state"] == "done" and now["Beta"]["mb"] and now["Beta"]["cover_state"] == "downloaded"
+    assert now["Beta"]["genres"] == ["Rock"] and now["Beta"]["raw_genres"][0] == "art rock"       # MusicBrainz genres
+    assert now["Alpha"]["mb_state"] == "skipped" and now["Gamma"]["mb_state"] == "skipped"
+
+    # plain Reprocess keeps each album's mode: Alpha stays offline, Beta asks MusicBrainz again
+    pipe.reprocess_many([recs["Alpha"]["id"], recs["Beta"]["id"]])
+    assert mb.calls == ["Beta", "Beta"]
+    assert {r["rel"]: r["mb_state"] for r in pipe.store.all().values()} == {"Alpha": "skipped", "Beta": "done", "Gamma": "skipped"}
+
+
+def test_manual_mode_never_looks_up_new_albums(env):
+    cfg, app, pipe = env
+    mb = pipe.mb = CountingMB()
+    c = app.test_client()
+    c.post("/settings/general", data={"action": "lookup", "auto_lookup": "manual"})
+    add_album(cfg.holding_dir, "Alpha")
+    pipe.check()
+    assert mb.calls == [] and b'value="manual" checked' in c.get("/settings/general").data
+    c.post("/settings/general", data={"action": "lookup", "auto_lookup": "auto"})
+    add_album(cfg.holding_dir, "Beta")
+    pipe.check()
+    assert mb.calls == ["Beta"]
+
+
+def test_no_genre_is_invented_without_information():
+    assert genres.downsample([], RULES) == []
+    assert genres.downsample([("polka", 1)], RULES) == ["Other"]

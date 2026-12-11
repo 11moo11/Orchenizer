@@ -19,4 +19,15 @@
  <div class="bar"><button class="go" name="action" value="save">Save</button>
   {% if stored %}<button name="action" value="default" formnovalidate>Use the default</button>{% endif %}</div>
 </form>
+<form method="post" class="box">
+ <h3>MusicBrainz</h3>
+ <p class="muted">MusicBrainz supplies cover art, genres and the release match. It is limited to about one request per second, so
+  looking up a big pile of albums takes a while. Albums added to the Green Room are handled by this setting. After you
+  <b>change the Green Room folder</b>, its albums are always just read from their own tags, and you choose which ones to look up
+  with <b>Look up on MusicBrainz</b> on the Review screen.</p>
+ <div class="fields"><label>New albums</label>
+  <div><label style="display:block"><input type="radio" name="auto_lookup" value="auto" {{ 'checked' if auto_lookup }}> Look them up automatically</label>
+   <label style="display:block"><input type="radio" name="auto_lookup" value="manual" {{ 'checked' if not auto_lookup }}> Only read their tags; I'll choose what to look up</label></div></div>
+ <div class="bar"><button class="go" name="action" value="lookup">Save</button></div>
+</form>
 {% endblock %}

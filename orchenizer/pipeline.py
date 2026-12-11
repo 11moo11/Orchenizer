@@ -86,14 +86,16 @@ def find_cover(root: Path) -> Path | None:
 
 
 class Pipeline:
-    def __init__(self, cfg: Config, store: Store, mb: MusicBrainz, scripts):
+    def __init__(self, cfg: Config, store: Store, mb: MusicBrainz, scripts, auto_lookup=None):
         self.cfg, self.store, self.mb, self.scripts = cfg, store, mb, scripts
+        self.auto_lookup = auto_lookup or (lambda: True)   # look up newly seen albums on MusicBrainz?
+        self.populate_only = False                         # next pass: read tags only (after changing the folder)
         self.busy = threading.Lock()
         self.status = "idle"
         self.last_fp: str | None = None
         self.job: dict | None = None            # progress of the pass running right now
         self.last_job = {"id": 0, "label": "", "count": 0, "ids": []}
-        self.next_label = "Processing"
+        self.next_label: str | None = None
         self._seq = 0
         self._again = False
         for aid, rec in store.all().items():  # the Skip button is gone; put old skipped albums back in review
@@ -159,6 +161,8 @@ class Pipeline:
         for aid, rec in self.store.all().items():  # forget albums that vanished
             if aid not in live and rec["status"] != "moved":
                 self.store.delete(aid)
+        lookup_pass = self.auto_lookup() and not self.populate_only
+        self.populate_only = False
         todo = []
         for g in groups:
             aid, sig = album_id(g.rel), signature(g.files)
@@ -166,23 +170,30 @@ class Pipeline:
             if rec and rec.get("sig") == sig and rec["status"] in ("review", "error") \
                     and not self._due(rec) and not rec.get("reprocess"):
                 continue
-            todo.append((aid, sig, g))
+            if rec and rec.get("force_lookup"):
+                lookup = True                               # the user asked for MusicBrainz explicitly
+            elif rec and rec.get("reprocess"):
+                lookup = rec.get("mb_state") != "skipped"   # reprocessing keeps the album's mode
+            else:
+                lookup = lookup_pass
+            todo.append((aid, sig, g, lookup))
         if not todo:
             return
         self._seq += 1
-        label, self.next_label = self.next_label, "Processing"
+        label = self.next_label or ("Processing" if any(t[3] for t in todo) else "Reading albums")
+        self.next_label = None
         self.job = {"id": self._seq, "label": label, "done": 0, "total": len(todo), "current": ""}
         try:
-            for aid, sig, g in todo:
+            for aid, sig, g, lookup in todo:
                 self.job["current"] = self.status = g.rel
-                self._process(aid, g, sig)
+                self._process(aid, g, sig, lookup)
                 self.job["done"] += 1
         finally:
             self.last_job = {"id": self._seq, "label": label, "count": self.job["done"],
-                             "ids": [a for a, _, _ in todo]}
+                             "ids": [t[0] for t in todo]}
             self.job = None
 
-    def _process(self, aid: str, g: Group, sig: str):
+    def _process(self, aid: str, g: Group, sig: str, lookup: bool = True):
         rel, files, root = g.rel, g.files, g.root
         loose = root is None
         rec = {"id": aid, "rel": rel, "sig": sig, "status": "error", "notes": [], "loose": loose}
@@ -197,12 +208,14 @@ class Pipeline:
                 notes.append("Loose files with no album tag - rename the folder below")
 
             mb_rel, mb_genres = None, []
+            rec["mb_state"] = "skipped" if not lookup else "done"
             try:
-                mb_rel = self.mb.find_release(artist, album, len(files))
-                if mb_rel:
-                    mb_genres = self.mb.genres(mb_rel)
-                else:
-                    notes.append("No confident MusicBrainz match")
+                if lookup:   # "populate only" passes never contact MusicBrainz
+                    mb_rel = self.mb.find_release(artist, album, len(files))
+                    if mb_rel:
+                        mb_genres = self.mb.genres(mb_rel)
+                    else:
+                        notes.append("No confident MusicBrainz match")
             except Exception as e:
                 rec["mb_failed"] = time.time()
                 notes.append(f"MusicBrainz lookup failed ({e}). Will retry automatically in "
@@ -217,7 +230,7 @@ class Pipeline:
             cover_state = "existing file" if cover else None
             if not cover and any(tags.has_embedded_cover(f) for f in files):
                 cover_state = "embedded"
-            if not cover_state and mb_rel and not rec.get("mb_failed"):
+            if not cover_state and mb_rel and lookup and not rec.get("mb_failed"):
                 got = self.mb.cover(mb_rel)
                 if got:
                     data, mime = got
@@ -229,7 +242,7 @@ class Pipeline:
                         cover = self.cfg.config_dir / "covers" / f"{aid}.{ext}"
                     cover.write_bytes(data)
                     cover_state = "downloaded"
-            if not cover_state:
+            if not cover_state and lookup:
                 notes.append("No cover art found")
 
             candidates = mb_genres or [(g_, 1) for g_ in t.genres]
@@ -338,13 +351,15 @@ class Pipeline:
                 n += 1
         return n
 
-    def reprocess_many(self, ids: list[str]) -> None:
+    def reprocess_many(self, ids: list[str], lookup: bool = False) -> None:
+        """Re-read these albums. lookup=True also asks MusicBrainz, whatever the auto-lookup setting."""
         for aid in ids:  # keep the card on screen; the fresh result replaces it
             rec = self.store.get(aid)
             if rec:
                 rec["reprocess"] = True
+                rec["force_lookup"] = lookup
                 self.store.put(aid, rec)
-        self.next_label = "Reprocessing"
+        self.next_label = "Looking up on MusicBrainz" if lookup else "Reprocessing"
         self.check(force=True)
 
     def ensure_preview(self, aid: str) -> Path | None:

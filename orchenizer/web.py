@@ -32,7 +32,8 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         cfg.holding_dir = resolve_room(settings.get()["green_room"])
     rules_fn = lambda: genres.load_rules(cfg.genres_file, DEFAULT_GENRES)  # noqa: E731
     scripts = scripts_mod.ScriptManager(cfg, settings, rules_fn, PKG / "default_scripts")
-    pipe = Pipeline(cfg, Store(cfg.state_file), mb or MusicBrainz(cfg.mb_contact), scripts)
+    pipe = Pipeline(cfg, Store(cfg.state_file), mb or MusicBrainz(cfg.mb_contact), scripts,
+                    auto_lookup=lambda: settings.get()["auto_lookup"])
     app = Flask(__name__)
     app.secret_key = "orchenizer-local"  # only used for flash messages
 
@@ -124,6 +125,13 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
                 flash(f"{rec['rel']}: {e}", "error")
         flash(f"Filed {ok} album(s)" + (f"; {skipped} selected item(s) were not ready to file" if skipped else ""),
               "success" if ok else "warn")
+        return redirect(url_for("index"))
+
+    @app.post("/lookup-selected")
+    def lookup_selected():
+        ids = [i for i in request.form.getlist("sel") if pipe.store.get(i)]
+        bg(pipe.reprocess_many, ids, True)
+        flash(f"Looking up {len(ids)} album(s) on MusicBrainz", "info")
         return redirect(url_for("index"))
 
     @app.post("/reprocess-selected")
@@ -230,6 +238,10 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     @app.route("/settings/general", methods=["GET", "POST"])
     def settings_general():
         if request.method == "POST":
+            if request.form.get("action") == "lookup":
+                settings.update(auto_lookup=request.form.get("auto_lookup") == "auto")
+                flash("Saved", "success")
+                return redirect(url_for("settings_general"))
             if request.form.get("action") == "default":
                 new, stored = default_room, ""
             else:
@@ -257,6 +269,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
                         if rec["status"] != "moved":
                             pipe.store.delete(aid)
                     pipe.last_fp = None
+                    pipe.populate_only = True   # first scan of a new folder only reads tags - no MusicBrainz
                 settings.update(green_room=stored)
             finally:
                 pipe.busy.release()
@@ -267,7 +280,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         shown = settings.get()["green_room"] or (room.name if room.parent == cfg.music_dir else str(room))
         subdirs = sorted(p.name for p in cfg.music_dir.iterdir() if p.is_dir()) if cfg.music_dir.is_dir() else []
         return render_template("settings_general.html", page="settings", tab="general", library=cfg.music_dir,
-                               room=room, shown=shown, stored=settings.get()["green_room"], default_room=default_room,
+                               room=room, shown=shown, auto_lookup=settings.get()["auto_lookup"], stored=settings.get()["green_room"], default_room=default_room,
                                exists=room.is_dir(),
                                count=sum(1 for _ in room.rglob("*") if _.is_file()) if room.is_dir() else 0,
                                subdirs=subdirs)

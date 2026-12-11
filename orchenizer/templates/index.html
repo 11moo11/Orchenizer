@@ -23,6 +23,7 @@
  <button type="button" id="selErr">Select Errored</button>
  <button class="go" id="btnApprove" formaction="/approve-selected" disabled>Approve and file (0)</button>
  <button id="btnRe" formaction="/reprocess-selected" disabled>Reprocess (0)</button>
+ <button id="btnMb" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums">Look up on MusicBrainz (0)</button>
  <span class="sp"></span>
  <span class="count" id="count">0 selected</span>
 </div>
@@ -41,11 +42,12 @@
    <div class="dest-status muted"></div></div>
   <label>Album</label>
   <div><input type="text" name="folder_{{ r.id }}" value="{{ r.folder_name }}">
-   {% if r.mb %}<div class="muted">Identified on MusicBrainz as <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">&ldquo;{{ r.mb.title }}&rdquo; &#8599;</a> ({{ r.mb.score }}% match)</div>{% endif %}</div>
+   {% if r.mb_state == 'skipped' %}<div class="muted">Not looked up on MusicBrainz &mdash; select it and press <i>Look up on MusicBrainz</i> for cover art, genres and a release match.</div>
+   {% elif r.mb %}<div class="muted">Identified on MusicBrainz as <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">&ldquo;{{ r.mb.title }}&rdquo; &#8599;</a> ({{ r.mb.score }}% match)</div>{% endif %}</div>
   <label>Genre</label>
   <div><input type="text" name="genres_{{ r.id }}" value="{{ r.genres|join('; ') }}">
-   <span class="muted">was: {{ r.old_genres|join(', ') or '—' }} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}</span></div>
-  <b>Cover</b><span>{{ {'existing file': 'Image file already in the folder', 'embedded': 'Embedded in the audio files', 'downloaded': 'Downloaded from the Cover Art Archive'}.get(r.cover_state, 'None found') }}</span>
+   <span class="muted">was: {{ r.old_genres|join(', ') or '—' }}{% if r.mb_state != 'skipped' %} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}{% endif %}</span></div>
+  <b>Cover</b><span>{{ {'existing file': 'Image file already in the folder', 'embedded': 'Embedded in the audio files', 'downloaded': 'Downloaded from the Cover Art Archive'}.get(r.cover_state, 'None yet' if r.mb_state == 'skipped' else 'None found') }}</span>
   <b>Filing to</b>
   <div class="dest" data-info='{{ r.dest_info|tojson }}' data-tag='{{ r.artist|tojson }}' data-initial='{{ r.dest_artist|tojson }}'
    data-score="{{ r.match_score }}" data-closest='{{ (r.candidates[0] if r.candidates else None)|tojson }}'>
@@ -82,6 +84,7 @@
     const a = document.getElementById('btnApprove'), r = document.getElementById('btnRe');
     a.textContent = 'Approve and file (' + ready + ')'; a.disabled = ready === 0;
     r.textContent = 'Reprocess (' + n + ')'; r.disabled = n === 0;
+    const m = document.getElementById('btnMb'); m.textContent = 'Look up on MusicBrainz (' + n + ')'; m.disabled = n === 0;
   }
   function setAll(fn) { cards.forEach((c, i) => boxes[i].checked = fn(c)); refresh(); }
   document.getElementById('selAll').onclick = () => setAll(() => true);
