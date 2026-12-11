@@ -1,7 +1,9 @@
 name: orchenizer
 services:
   orchenizer:
-    image: ghcr.io/11moo11/orchenizer:latest
+    # Built on your own machine from this folder - nothing is pulled from a registry.
+    build: .
+    image: orchenizer:local
     container_name: orchenizer
     restart: unless-stopped
     ports:
@@ -17,7 +19,7 @@ services:
       HOLDING_NAME: "_Holding"
     volumes:
       - type: bind
-        source: /DATA/AppData/$AppID/config
+        source: /DATA/AppData/orchenizer/config
         target: /config
       - type: bind
         source: /DATA/Media/Music

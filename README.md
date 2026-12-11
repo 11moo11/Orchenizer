@@ -30,20 +30,25 @@ approval screen; files with no album tag land in "Unknown Album" with a warning 
 
 Safety: an existing destination is never overwritten, and short names (4 characters or fewer) only match exactly.
 
-## Install on ZimaOS / CasaOS
+## Install (ZimaOS / CasaOS / any Docker host)
 
-Use **App Store -> Custom Install -> Import** and paste `docker-compose.yml`. It pulls the prebuilt image
-`ghcr.io/11moo11/orchenizer:latest` and carries the `x-casaos` block that supplies the title, icon and port.
-Music is mounted from `/DATA/Media/Music` (the holding cell is `/DATA/Media/Music/_Holding`); change that
-path if your library is elsewhere. Set `MB_CONTACT` to your email before installing.
-
-## Run with plain Docker (build from source)
-
-Edit `docker-compose.yml` (library path, `MB_CONTACT`, `user:`) then:
+There is no published image; you build it once on the machine that runs it. From the Zima terminal
+(or SSH):
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d --build
+git clone https://github.com/11moo11/orchenizer.git
+cd orchenizer
+nano docker-compose.yml        # set MB_CONTACT to your email, check the /music path
+docker compose up -d --build
 ```
+
+Open `http://<your-box>:8080`. The compose file mounts `/DATA/Media/Music` as your library (holding cell:
+`/DATA/Media/Music/_Holding`, created automatically) and keeps settings in `/DATA/AppData/orchenizer/config`;
+change those paths if yours differ. It carries an `x-casaos` block, so after the image has been built you can
+also paste the file into **App Store -> Custom Install -> Import** to get the title, icon and port in the
+dashboard. If the import screen tries to pull the image and fails, use the commands above instead.
+
+To update later: `git pull && docker compose up -d --build`.
 
 ## Settings
 
