@@ -17,10 +17,18 @@
 </div>
 <datalist id="artists">{% for a in existing %}<option value="{{ a }}">{% endfor %}</datalist>
 
-<div class="viewbar"><span class="legend">View</span><span class="showing" id="showing"></span>
- <div class="vkeys" role="group" aria-label="View mode">
-  <button type="button" data-v="list" title="One album per row, every field">List</button><button type="button" data-v="grid" title="Two columns, essentials only">Grid</button><button type="button" data-v="tiles" title="Cover tiles: see lots at once, click to select">Tiles</button>
- </div></div>
+<div class="viewbar"><span class="legend">View</span>
+ <div class="vpanel">
+  <div class="vlcd"><small>VIEW</small><b id="vname">LIST</b><span class="showing" id="showing"></span></div>
+  <div class="vkeys" role="group" aria-label="View mode">
+   <button type="button" data-v="list" title="One album per row, every field"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="20" height="4" rx="1.2"/><rect x="2" y="10" width="20" height="4" rx="1.2"/><rect x="2" y="17" width="20" height="4" rx="1.2"/></svg><span>List</span></button>
+   <button type="button" data-v="grid" title="Two columns, essentials only"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="9" height="9" rx="1.2"/><rect x="13" y="2" width="9" height="9" rx="1.2"/><rect x="2" y="13" width="9" height="9" rx="1.2"/><rect x="13" y="13" width="9" height="9" rx="1.2"/></svg><span>Grid</span></button>
+   <button type="button" data-v="tiles" title="Cover tiles: see lots at once, click to select"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="6" height="6" rx="1.2"/><rect x="9" y="2" width="6" height="6" rx="1.2"/><rect x="16" y="2" width="6" height="6" rx="1.2"/><rect x="2" y="9" width="6" height="6" rx="1.2"/><rect x="9" y="9" width="6" height="6" rx="1.2"/><rect x="16" y="9" width="6" height="6" rx="1.2"/><rect x="2" y="16" width="6" height="6" rx="1.2"/><rect x="9" y="16" width="6" height="6" rx="1.2"/><rect x="16" y="16" width="6" height="6" rx="1.2"/></svg><span>Tiles</span></button>
+  </div>
+  <label class="fader" title="Size of the albums (Grid and Tiles)"><span class="legend">Size</span>
+   <input type="range" id="vsize" min="0" max="100" value="40" aria-label="Album size"><span class="ticks"><i></i><i></i><i></i><i></i><i></i></span></label>
+ </div>
+</div>
 
 <h2 id="h2review">Ready for review</h2>
 <div class="cards" id="secReview">
@@ -193,8 +201,18 @@
     if (!VIEWS.includes(v)) v = 'list';
     form.classList.remove('v-list', 'v-grid', 'v-tiles'); form.classList.add('v-' + v);
     document.querySelectorAll('.vkeys button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    document.getElementById('vname').textContent = v.toUpperCase();
+    size.disabled = v === 'list'; size.closest('.fader').classList.toggle('off', v === 'list');
+    applySize();
     if (save) localStorage.setItem('orch.view', v);
   }
+  const size = document.getElementById('vsize');
+  size.value = localStorage.getItem('orch.size') || 40;
+  function applySize() {                       // the fader maps to a column width for the current view
+    const t = size.value / 100, v = form.classList.contains('v-tiles');
+    form.style.setProperty('--tw', Math.round(v ? 110 + t * 170 : 360 + t * 220) + 'px');
+  }
+  size.addEventListener('input', () => { applySize(); localStorage.setItem('orch.size', size.value); });
   document.querySelectorAll('.vkeys button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v, true)));
   setView(localStorage.getItem('orch.view'), false);
   applyFilter();
