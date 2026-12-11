@@ -14,7 +14,8 @@ class Config:
     holding_dir: Path
     config_dir: Path
     threshold: int = 88
-    scan_interval: int = 300
+    scan_interval: int = 30
+    settle: int = 30
     embed_covers: bool = True
     mb_contact: str = "unset"
     port: int = 8080
@@ -36,7 +37,8 @@ class Config:
             holding_dir=holding,
             config_dir=Path(os.environ.get("CONFIG_DIR", "/config")),
             threshold=int(os.environ.get("ARTIST_MATCH_THRESHOLD", 88)),
-            scan_interval=int(os.environ.get("SCAN_INTERVAL", 300)),
+            scan_interval=int(os.environ.get("SCAN_INTERVAL", 30)),
+            settle=int(os.environ.get("SETTLE_SECONDS", 30)),
             embed_covers=_bool("EMBED_COVERS", True),
             mb_contact=os.environ.get("MB_CONTACT", "unset"),
             port=int(os.environ.get("PORT", 8080)),

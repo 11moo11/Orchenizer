@@ -14,7 +14,7 @@ Music/                      <- mounted at /music (your library root)
 ## Workflow
 
 1. **Drop** album folders into `_Holding/`.
-2. **Process** (automatic every `SCAN_INTERVAL` seconds, or "Scan now"): reads tags, finds the release on
+2. **Process** (automatic when something new appears, or "Scan now"): reads tags, finds the release on
    MusicBrainz, downloads cover art from the Cover Art Archive *only if the album has none*, and collapses
    MusicBrainz's specific genres onto your own list (`/config/genres.yml`). Nothing in the files changes yet.
 3. **Review** at `http://<host>:8080`: edit the artist folder, album folder or genre, then approve or skip.
@@ -44,7 +44,8 @@ docker compose up -d --build
 |---|---|---|
 | `MB_CONTACT` | `unset` | Email/URL sent to MusicBrainz in the User-Agent (their policy asks for it) |
 | `ARTIST_MATCH_THRESHOLD` | `88` | Fuzzy-match cutoff, 0-100. Lower = more merging |
-| `SCAN_INTERVAL` | `300` | Seconds between scans; `0` = manual only |
+| `SCAN_INTERVAL` | `30` | Seconds between cheap change checks (file names/sizes/times only; tags are read only when something changed). `0` = manual only |
+| `SETTLE_SECONDS` | `30` | A scan waits until the newest file has been untouched this long, so half-finished downloads aren't processed |
 | `EMBED_COVERS` | `true` | Embed cover art in mp3/flac/m4a on approval (a `cover.jpg` is kept regardless) |
 | `HOLDING_NAME` | `_Holding` | Holding folder name inside the library |
 

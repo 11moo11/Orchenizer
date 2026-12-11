@@ -43,7 +43,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
 
     @app.post("/scan")
     def scan():
-        bg(pipe.scan)
+        bg(pipe.check, True)
         return redirect(url_for("index"))
 
     @app.post("/album/<aid>/approve")
@@ -100,7 +100,7 @@ def main():
     def loop():
         while True:
             try:
-                pipe.scan()
+                pipe.check()
             except Exception:
                 logging.exception("scan failed")
             if cfg.scan_interval <= 0:

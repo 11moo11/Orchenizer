@@ -3,7 +3,9 @@ import hashlib
 import logging
 import re
 import shutil
+import os
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -87,11 +89,39 @@ class Pipeline:
         self.cfg, self.store, self.mb, self.default_genres = cfg, store, mb, default_genres
         self.busy = threading.Lock()
         self.status = "idle"
+        self.last_fp: str | None = None
+
+    # ---- change detection ---------------------------------------------------------
+    def fingerprint(self) -> tuple[str, float]:
+        """Cheap hash of audio file names/sizes/mtimes (no tag reading), and the newest mtime."""
+        h, newest = hashlib.sha1(), 0.0
+        for dirpath, _, names in os.walk(self.cfg.holding_dir):
+            for n in sorted(names):
+                if n.lower().endswith(tuple(tags.AUDIO_EXT)) and not n.startswith("."):
+                    st = os.stat(os.path.join(dirpath, n))
+                    h.update(f"{dirpath}/{n}{st.st_size}{st.st_mtime_ns}".encode())
+                    newest = max(newest, st.st_mtime)
+        return h.hexdigest(), newest
+
+    def check(self, force: bool = False) -> bool:
+        """Run a full scan only if something changed and has stopped changing."""
+        if not self.cfg.holding_dir.is_dir():
+            self.cfg.holding_dir.mkdir(parents=True, exist_ok=True)
+        fp, newest = self.fingerprint()
+        if not force:
+            if fp == self.last_fp:
+                return False
+            if time.time() - newest < self.cfg.settle:  # still being written/downloaded
+                return False
+        if self.scan():
+            self.last_fp = fp
+            return True
+        return False
 
     # ---- stage 1: scan + process ------------------------------------------------
-    def scan(self) -> None:
+    def scan(self) -> bool:
         if not self.busy.acquire(blocking=False):
-            return
+            return False
         try:
             self.cfg.holding_dir.mkdir(parents=True, exist_ok=True)
             groups = discover(self.cfg.holding_dir)
@@ -106,6 +136,7 @@ class Pipeline:
                     continue
                 self.status = f"processing {g.rel}"
                 self._process(aid, g, sig)
+            return True
         finally:
             self.status = "idle"
             self.busy.release()
@@ -114,7 +145,7 @@ class Pipeline:
         rec = self.store.get(aid)
         if rec:
             self.store.delete(aid)
-        self.scan()
+        self.check(force=True)
 
     def _process(self, aid: str, g: Group, sig: str):
         rel, files, root = g.rel, g.files, g.root

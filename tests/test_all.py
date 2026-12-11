@@ -52,7 +52,7 @@ class StubMB:
 @pytest.fixture
 def env(tmp_path):
     music = tmp_path / "music"
-    cfg = Config(music, music / "_Holding", tmp_path / "cfg", threshold=88, scan_interval=0)
+    cfg = Config(music, music / "_Holding", tmp_path / "cfg", threshold=88, scan_interval=0, settle=0)
     (music / "Radiohead" / "Pablo Honey").mkdir(parents=True)
     app, pipe = create_app(cfg, StubMB())
     return cfg, app, pipe
@@ -150,3 +150,28 @@ def test_loose_files(env):
     left = {p.name for p in h.rglob("*.mp3")}
     assert left == {"c1.mp3", "d1.mp3"}
     assert len(list((cfg.config_dir / "covers").glob("*"))) == 2  # only the two unfiled albums keep a cached cover
+
+
+def test_check_only_scans_on_change(env):
+    import os, time
+    cfg, app, pipe = env
+    calls = []
+    real = pipe.scan
+    pipe.scan = lambda: (calls.append(1), real())[1]
+    d = cfg.holding_dir / "Album"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "Album")
+    assert pipe.check() and len(calls) == 1
+    assert not pipe.check() and not pipe.check() and len(calls) == 1   # nothing new -> no work
+    fake_mp3(d / "02.mp3", "Radiohead", "Album")
+    assert pipe.check() and len(calls) == 2                              # new file -> scan
+    assert pipe.check(force=True) and len(calls) == 3                    # "Scan now" always runs
+
+    # a file that is still being written is left alone until it settles
+    cfg.settle = 60
+    fake_mp3(d / "03.mp3", "Radiohead", "Album")
+    assert not pipe.check() and len(calls) == 3
+    old = time.time() - 120
+    for f in d.glob("*.mp3"):
+        os.utime(f, (old, old))
+    assert pipe.check() and len(calls) == 4
