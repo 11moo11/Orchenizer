@@ -921,3 +921,46 @@ def test_more_tracks_alone_or_better_quality_alone_is_not_enough(env):
         pipe.approve(r["id"], "Radiohead", "Pablo Honey", "Rock")
     assert len(list(old.glob("*.mp3"))) == 2 and not (cfg.music_dir / "_Replaced").exists()
     assert pipe.store.get(r["id"])["status"] == "review"
+
+
+def test_album_arriving_in_parts_is_merged_into_the_filed_part(env):
+    cfg, app, pipe = env
+    lib = cfg.music_dir / "Johnny Cash" / "At Folsom Prison"
+    for n in (1, 3, 5):                                              # an earlier part is already filed
+        numbered(lib / f"{n:02d} - Song.mp3", "Johnny Cash", "At Folsom Prison", n)
+    d = cfg.holding_dir / "At Folsom Prison"
+    for n in (2, 4, 6):                                              # the rest arrives later
+        numbered(d / f"{n:02d} - Song.mp3", "Johnny Cash", "At Folsom Prison", n)
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert r["status"] == "review"                                   # not stuck waiting
+    assert any("Completes an album already in your library" in n for n in r["notes"])
+    assert app.test_client().get("/api/status").json["counts"]["errors"] == 0
+    pipe.approve(r["id"], "Johnny Cash", "At Folsom Prison", "Country")
+    assert len(list(lib.glob("*.mp3"))) == 6
+    assert not d.exists()
+
+
+def test_overlapping_tracks_do_not_merge(env):
+    cfg, app, pipe = env
+    lib = cfg.music_dir / "Johnny Cash" / "At Folsom Prison"
+    for n in (1, 2):
+        numbered(lib / f"{n:02d} - Song.mp3", "Johnny Cash", "At Folsom Prison", n)
+    d = cfg.holding_dir / "At Folsom Prison"
+    for n in (1, 2):
+        numbered(d / f"{n:02d} - Song.mp3", "Johnny Cash", "At Folsom Prison", n)
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    with pytest.raises(ValueError):
+        pipe.approve(r["id"], "Johnny Cash", "At Folsom Prison", "Country")
+
+
+def test_track_numbers_fall_back_to_file_names(env):
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "Dummy"
+    d.mkdir(parents=True)
+    for n in (1, 3, 5):                                              # no track tags, numbers only in names
+        fake_mp3(d / f"{n:02d} - Song.mp3", "Portishead", "Dummy")
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert r["status"] == "waiting"

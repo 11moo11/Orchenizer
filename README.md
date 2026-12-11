@@ -96,3 +96,5 @@ Settings → General → Approval switches from *User approved* (the default: al
 
 - An album is only processed once it looks complete: Orchenizer reads the track numbers first and each disc must hold as many files as its last track number (so a Soulseek download that is still arriving waits under *Waiting for tracks* and is picked up automatically when the missing files land). Files with no track numbers at all can't be judged and are let through.
 - If the destination folder already exists the album is an error, unless it holds **more tracks and higher quality** (lossless beats lossy; lossy must beat the old bitrate by 16 kbps). Then it replaces the old copy, which is moved to `_Replaced/` in your library rather than deleted.
+- Track numbers come from the tags, or from file names like `01 - Title` when the tags have none.
+- If part of an album was already filed (say tracks 1, 3, 5 landed before the rest arrived), the remaining tracks are judged together with the filed ones. When they complete it, they are **added to the existing folder** rather than treated as a clash — as long as no track number appears on both sides.

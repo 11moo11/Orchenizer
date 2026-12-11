@@ -141,11 +141,12 @@
       if (untouched && near) st.append(' Closest existing: \u201C' + near[0] + '\u201D (' + near[1] + '%).');
     }
     q(card, '.dest-path').textContent = info.path;
-    const w = q(card, '.dest-warn'); w.classList.toggle('upgrade', !!(info.conflict && info.upgrade));
+    const w = q(card, '.dest-warn'); w.classList.toggle('upgrade', !!(info.conflict && (info.upgrade || info.merge)));
     if (!info.conflict) w.textContent = '';
+    else if (info.merge) w.textContent = '\uFF0B These tracks are added to the album already in your library (' + info.existing + ' there; ' + info.incoming + ' arriving).';
     else if (info.upgrade) w.textContent = '\u21BB This replaces the copy already in your library \u2014 more tracks and higher quality (' + info.incoming + ' vs ' + info.existing + '). The old copy is kept in _Replaced.';
     else w.textContent = '\u26A0 That album folder already exists there' + (info.existing ? ' (' + info.existing + '; this one is ' + info.incoming + ')' : '') + ' \u2014 filing will fail unless you rename it.';
-    const bad = card.dataset.other === '1' || (info.conflict && !info.upgrade);   // a clash is an error, an upgrade is not
+    const bad = card.dataset.other === '1' || (info.conflict && !info.upgrade && !info.merge);   // a clash is an error, an upgrade is not
     card.dataset.errored = bad ? '1' : '0'; card.classList.toggle('bad', bad);
     if (card.__refresh) card.__refresh();
   }

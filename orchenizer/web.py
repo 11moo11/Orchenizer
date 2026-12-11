@@ -61,7 +61,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         root = cfg.music_dir / adir
         info = {"artist_dir": adir, "exists": bool(match), "album_dir": fdir,
                 "albums": sum(1 for p in root.iterdir() if p.is_dir()) if match and root.is_dir() else 0,
-                "path": str(root / fdir), "conflict": (root / fdir).exists(), "upgrade": False}
+                "path": str(root / fdir), "conflict": (root / fdir).exists(), "upgrade": False, "merge": False}
         if info["conflict"] and rec:      # something is already there: is this album more music of higher quality?
             try:
                 info.update(pipe.check_dest(rec, root / fdir))
@@ -77,7 +77,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             return True
         if dest and r["status"] == "review":
             d = r.get("dest_info") or describe_dest(r["dest_artist"], r["folder_name"], rec=r)
-            return bool(d["conflict"] and not d["upgrade"])
+            return bool(d["conflict"] and not d["upgrade"] and not d.get("merge"))
         return False
 
     def counts() -> dict:

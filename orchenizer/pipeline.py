@@ -33,6 +33,15 @@ class Group:
     albumartist: str = ""
 
 
+def mutagen_artist(f: Path) -> str:
+    try:
+        import mutagen
+        t = mutagen.File(f, easy=True).tags
+        return str((t.get("albumartist") or t.get("artist") or [""])[0])
+    except Exception:
+        return ""
+
+
 def album_id(rel: str) -> str:
     return hashlib.sha1(rel.encode()).hexdigest()[:12]
 
@@ -204,6 +213,8 @@ class Pipeline:
         rec = {"id": aid, "rel": rel, "sig": sig, "status": "error", "notes": [], "loose": loose}
         try:
             done, why = quality.completeness(files)    # track numbers first: is the whole album here yet?
+            if not done:                                # ...or does it complete a part that was already filed?
+                done, why = quality.completeness(files, self._filed_part(g))
             if not done:
                 rec.update(status="waiting", notes=[why], tracks=len(files), mb_state="skipped",
                            files=[str(f.relative_to(self.cfg.holding_dir)) for f in files])
@@ -211,6 +222,8 @@ class Pipeline:
                 return
             t = tags.read_album(files)
             notes = rec["notes"]
+            if why:
+                notes.append(why)
             if t.unreadable:
                 notes.append(f"{t.unreadable} file(s) had unreadable tags")
             artist = t.artist or "Unknown Artist"
@@ -348,15 +361,19 @@ class Pipeline:
         existing = artists.list_artists(self.cfg.music_dir, self.cfg.holding_dir)
         artist_dir = artists.resolve_exact(artist_folder, existing) or artists.sanitize(artist_folder)
         dest = self.cfg.music_dir / artist_dir / artists.sanitize(folder_name)
-        replaced = None
+        replaced, merging = None, False
         if dest.exists():
             cmp = quality.compare(files, [Path(p) for p in discover_files(dest)] if dest.is_dir() else [])
-            if not cmp["upgrade"]:
+            merging = cmp["merge"]
+            if not merging and not cmp["upgrade"]:
                 raise ValueError(f"Destination already exists: {dest.relative_to(self.cfg.music_dir)} "
                                  f"(yours: {cmp['incoming']}; there: {cmp['existing']} - only a copy with more tracks AND higher quality replaces it)")
-            replaced = True            # the old copy is set aside just before the new one moves in
+            replaced = not merging     # an upgrade sets the old copy aside just before the new one moves in; a merge adds to it
 
         targets = {}
+        if merging and not loose:
+            root0 = holding / rec["rel"]
+            targets = {f: dest / f.relative_to(root0) for f in files}
         if loose:  # multi-disc loose files go into "Disc N" subfolders
             discs = {f: tags.quick(f)[2] for f in files}
             multi = max(discs.values(), default=0) > 1
@@ -381,13 +398,16 @@ class Pipeline:
         if replaced:
             replaced = self._set_aside(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if loose:
+        if merging:
+            if any(t.exists() for t in targets.values()):
+                raise ValueError("A file with the same name is already in the album folder")
+        if loose or merging:
             sources = {f.parent for f in files}
             for f, t in targets.items():
                 t.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(f), str(t))
             if cover and cover.exists():
-                if not preview:
+                if not preview and not (dest / f"cover{cover.suffix.lower()}").exists():
                     shutil.copy(cover, dest / f"cover{cover.suffix.lower()}")
                 in_holding = self.cfg.holding_dir in cover.parents
                 if not in_holding or not any(p.suffix.lower() in tags.AUDIO_EXT for p in cover.parent.iterdir()):
@@ -406,6 +426,21 @@ class Pipeline:
         self.store.put(aid, rec)
         self.scripts.run("on_filed", dict(rec))
         return rec["dest"]
+
+    def _filed_part(self, g: Group) -> list[Path]:
+        """Audio already in the library under the folder this album would be filed to (an earlier part of the same album)."""
+        try:
+            m = tags.quick(g.files[0])
+            a = mutagen_artist(g.files[0]) or m[1]
+            album = g.album or m[0] or (g.root.name if g.root else "")
+            folder = artists.sanitize(album) if g.root is None else g.root.name
+            match = artists.find_match(a, artists.list_artists(self.cfg.music_dir, self.cfg.holding_dir), self.cfg.threshold)
+            if not match.folder or not folder:
+                return []
+            dest = self.cfg.music_dir / match.folder / folder
+            return [Path(p) for p in discover_files(dest)] if dest.is_dir() else []
+        except Exception:
+            return []
 
     def _set_aside(self, dest: Path) -> str:
         """Move an older copy out of the way (never deleted): <library>/_Replaced/<Artist>/<Album> (<date>)."""
