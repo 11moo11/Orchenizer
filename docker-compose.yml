@@ -1,9 +1,7 @@
 name: orchenizer
 services:
   orchenizer:
-    # Built on your own machine from this folder - nothing is pulled from a registry.
-    build: .
-    image: orchenizer:local
+    image: ghcr.io/11moo11/orchenizer:latest
     container_name: orchenizer
     restart: unless-stopped
     ports:
