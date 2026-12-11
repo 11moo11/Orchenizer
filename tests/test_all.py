@@ -983,3 +983,19 @@ def test_yolo_merges_rest_of_album_and_clears_old_skip_note(env):
     pipe.scan()
     r = next(iter(pipe.store.all().values()))
     assert not any("Auto-file skipped" in n for n in r["notes"])
+
+
+def test_full_album_over_a_partial_copy_of_equal_quality_replaces_it(env):
+    cfg, app, pipe = env
+    lib = cfg.music_dir / "Johnny Cash" / "American VI"
+    for n in (1, 2):
+        numbered(lib / f"Johnny Cash - American VI - {n:02d} - Song.mp3", "Johnny Cash", "American VI", n)
+    d = cfg.holding_dir / "American VI"
+    for n in range(1, 6):
+        numbered(d / f"Johnny Cash - American VI - {n:02d} - Song.mp3", "Johnny Cash", "American VI", n)
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert app.test_client().get("/api/status").json["counts"]["errors"] == 0
+    pipe.approve(r["id"], "Johnny Cash", "American VI", "Country")
+    assert len(list(lib.glob("*.mp3"))) == 5
+    assert list((cfg.music_dir / "_Replaced").rglob("*.mp3"))        # the partial copy was set aside, not deleted

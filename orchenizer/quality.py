@@ -26,6 +26,9 @@ def _tag(a, key: str) -> str:
 NAME_RE = re.compile(r"^\s*\(?(?:(\d{1,2})[-.])?(\d{1,3})\)?(?=[\s._\-])")   # "01 - Song", "01. Song", "1-03 Song"
 
 
+MID_RE = re.compile(r"\s[-\u2013]\s(\d{1,3})\s[-\u2013]\s")   # "Artist - Album - 03 - Song"
+
+
 def _items(files: list[Path]) -> list[dict]:
     """Disc and track number of every file: from the tags, or - when the files carry none - from "01 - Song" style names."""
     items = []
@@ -35,8 +38,9 @@ def _items(files: list[Path]) -> list[dict]:
         except Exception:
             a = None
         m = NAME_RE.match(f.stem)
+        mid = MID_RE.findall(f.stem)
         items.append({"f": f, "disc": _num(_tag(a, "discnumber")), "track": _num(_tag(a, "tracknumber")),
-                      "ndisc": int(m.group(1)) if m and m.group(1) else 0, "ntrack": int(m.group(2)) if m else 0})
+                      "ndisc": int(m.group(1)) if m and m.group(1) else 0, "ntrack": int(m.group(2)) if m else (int(mid[-1]) if mid else 0)})
     if not any(i["track"] for i in items) and sum(1 for i in items if i["ntrack"]) >= 0.8 * len(items):
         for i in items:                      # tags carry no numbers but the names do
             i["track"], i["disc"] = i["ntrack"], i["disc"] or i["ndisc"]
@@ -138,5 +142,16 @@ def compare(incoming: list[Path], existing: list[Path]) -> dict:
         higher = new["kbps"] >= old["kbps"] + MARGIN_KBPS
     more = new["count"] > old["count"]
     merge = bool(existing) and can_merge(incoming, existing)
+    # an incoming copy that holds every track already there plus more, at no lower quality, completes the album
+    if existing and more and not higher and not merge:
+        if new["lossless"] != old["lossless"]:
+            same = new["lossless"]
+        elif new["lossless"]:
+            same = new["depth"] * new["rate"] >= old["depth"] * old["rate"]
+        else:
+            same = new["kbps"] >= old["kbps"]
+        keys = lambda fs: {(i["disc"], i["track"]) for i in _items(fs)}
+        old_keys = keys(existing)
+        higher = bool(same and 0 not in {t for _, t in old_keys} and old_keys <= keys(incoming))
     return {"upgrade": bool(more and higher and not merge), "merge": merge, "more": more, "higher": higher, "incoming": new["label"],
             "existing": old["label"] if existing else "no audio files"}
