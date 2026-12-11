@@ -1,0 +1,37 @@
+# Genre downsampling rules.
+#
+# MusicBrainz returns very specific genres ("symphonic black metal", "shoegaze").
+# Each key below is a genre you actually want in your library; the list under it
+# holds keywords that map onto it. A keyword matches a source genre when it is
+# equal to it, or when all of the keyword's words appear in it
+# ("black metal" matches "symphonic black metal"). Exact matches beat partial ones.
+#
+# Edit freely - changes are picked up on the next scan (no restart needed).
+
+# How many genres to write to the file tags.
+max_genres: 1
+
+# What to do when nothing matches:
+#   other : write other_name       keep : write the best raw genre
+#   leave : don't touch the tag
+unmatched: other
+other_name: Other
+
+genres:
+  Metal: [metal, grindcore, deathcore, doom, sludge, djent]
+  Punk: [punk, hardcore, emo, screamo, oi]
+  Rock: [rock, grunge, shoegaze, post-rock, britpop, new wave, psychedelic, garage]
+  Alternative: [alternative, indie, lo-fi, dream pop, noise pop]
+  Pop: [pop, synthpop, k-pop, j-pop, europop, city pop]
+  Electronic: [electronic, techno, house, trance, ambient, idm, drum and bass, dubstep, synthwave, electro, edm, downtempo]
+  Hip-Hop: [hip hop, rap, trap, boom bap, grime]
+  R&B/Soul: [r&b, soul, funk, motown, neo soul, disco]
+  Jazz: [jazz, bebop, swing, fusion, big band]
+  Blues: [blues]
+  Country: [country, bluegrass, americana, honky tonk]
+  Folk: [folk, singer-songwriter, acoustic]
+  Classical: [classical, baroque, opera, orchestral, symphony, chamber music, contemporary classical]
+  Reggae: [reggae, ska, dub, dancehall]
+  World: [world, latin, afrobeat, flamenco, bossa nova, celtic]
+  Soundtrack: [soundtrack, score, video game music, musical]
+  Easy Listening: [easy listening, lounge, exotica]

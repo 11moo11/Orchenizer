@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orchenizer</title>
+<style>
+ :root{color-scheme:dark light}
+ body{font:15px system-ui,sans-serif;max-width:980px;margin:0 auto;padding:1rem;background:#15171a;color:#e6e6e6}
+ h1{margin:.2rem 0}.muted{color:#8b929a}.bar{display:flex;gap:.6rem;align-items:center;margin:.8rem 0}
+ .card{display:flex;gap:1rem;background:#1e2126;border:1px solid #2b3036;border-radius:10px;padding:.9rem;margin:.8rem 0}
+ .art{width:140px;height:140px;flex:none;border-radius:6px;background:#2b3036;object-fit:cover;display:flex;align-items:center;justify-content:center;color:#8b929a;font-size:12px}
+ form.row{display:grid;grid-template-columns:90px 1fr;gap:.35rem .6rem;align-items:center;flex:1}
+ input[type=text]{width:100%;box-sizing:border-box;padding:.35rem;background:#15171a;color:inherit;border:1px solid #3a4048;border-radius:5px}
+ button{padding:.4rem .9rem;border-radius:6px;border:1px solid #3a4048;background:#2b3036;color:inherit;cursor:pointer}
+ button.go{background:#2f6f4f;border-color:#2f6f4f}.tag{font-size:12px;padding:1px 7px;border-radius:9px;background:#2b3036}
+ .new{background:#6f5a2f}.match{background:#2f4f6f}.note{color:#d9a441;font-size:13px}.flash{background:#2b3036;padding:.5rem .8rem;border-radius:6px;margin:.4rem 0}
+ .actions{grid-column:1/-1;display:flex;gap:.5rem;align-items:center}
+</style>
+<h1>Orchenizer</h1>
+<div class="muted">Holding cell: <code>{{ holding }}</code> · {{ status }}</div>
+{% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
+<div class="bar">
+ <form method="post" action="/scan"><button>Scan now</button></form>
+ {% if review %}<form method="post" action="/approve-all" onsubmit="return confirm('File every album below with its proposed settings?')"><button class="go">Approve all ({{ review|length }})</button></form>{% endif %}
+</div>
+<datalist id="artists">{% for a in existing %}<option value="{{ a }}">{% endfor %}</datalist>
+
+<h2>Ready for review</h2>
+{% for r in review %}
+<div class="card">
+ {% if r.cover %}<img class="art" src="/album/{{ r.id }}/cover" alt="cover">{% else %}<div class="art">no cover</div>{% endif %}
+ <form class="row" method="post" action="/album/{{ r.id }}/approve">
+  <b>Source</b><span>{{ r.rel }} <span class="muted">· {{ r.tracks }} tracks{% if r.year %} · {{ r.year }}{% endif %}</span></span>
+  <label>Artist</label>
+  <div><input type="text" name="artist" value="{{ r.dest_artist }}" list="artists">
+   {% if r.dest_is_new %}<span class="tag new">new folder{% if r.candidates %} · closest: {{ r.candidates[0][0] }} {{ r.candidates[0][1] }}%{% endif %}</span>
+   {% else %}<span class="tag match">existing folder · {{ r.match_score }}% match</span>{% endif %}</div>
+  <label>Album</label><input type="text" name="folder" value="{{ r.folder_name }}">
+  <label>Genre</label>
+  <div><input type="text" name="genres" value="{{ r.genres|join('; ') }}">
+   <span class="muted">was: {{ r.old_genres|join(', ') or '—' }} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}</span></div>
+  <b>Cover</b><span>{{ r.cover_state or 'none' }}{% if r.mb %} · <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">MusicBrainz match ({{ r.mb.score }})</a>{% endif %}</span>
+  {% for n in r.notes %}<span></span><span class="note">⚠ {{ n }}</span>{% endfor %}
+  <div class="actions"><button class="go">Approve &amp; file</button>
+   <button formaction="/album/{{ r.id }}/reprocess">Reprocess</button>
+   <button formaction="/album/{{ r.id }}/skip">Skip</button></div>
+ </form>
+</div>
+{% else %}<p class="muted">Nothing waiting. Drop album folders into the holding cell and scan.</p>{% endfor %}
+
+{% if problems %}<h2>Needs attention</h2>
+{% for r in problems %}<div class="card"><div style="flex:1"><b>{{ r.rel }}</b> <span class="tag">{{ r.status }}</span>
+ {% for n in r.notes %}<div class="note">{{ n }}</div>{% endfor %}</div>
+ <form method="post" action="/album/{{ r.id }}/reprocess"><button>Reprocess</button></form></div>{% endfor %}{% endif %}
+
+{% if moved %}<h2>Recently filed</h2>{% for r in moved %}<div class="muted">✓ {{ r.rel }} → {{ r.dest }}</div>{% endfor %}{% endif %}

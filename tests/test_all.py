@@ -1,0 +1,109 @@
+from pathlib import Path
+
+import mutagen
+import pytest
+
+from orchenizer import artists, genres
+from orchenizer.config import Config
+from orchenizer.musicbrainz import MBRelease
+from orchenizer.web import DEFAULT_GENRES, create_app
+
+RULES = genres.load_rules(Path("/nonexistent"), DEFAULT_GENRES)
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+
+
+def test_downsample():
+    assert genres.downsample([("symphonic black metal", 5)], RULES) == ["Metal"]
+    assert genres.downsample([("post-punk", 3), ("shoegaze", 1)], RULES) == ["Punk"]
+    assert genres.downsample([("polka", 1)], RULES) == ["Other"]
+    assert genres.downsample([("polka", 1)], {**RULES, "unmatched": "leave"}) == []
+    assert genres.downsample([("rock", 1), ("metal", 9)], {**RULES, "max_genres": 2}) == ["Metal", "Rock"]
+
+
+def test_artist_matching():
+    lib = ["Beyoncé", "Radiohead", "Air", "The Beatles", "Guns N' Roses"]
+    assert artists.find_match("Beyonce", lib, 88).folder == "Beyoncé"
+    assert artists.find_match("Beatles, The".replace(", The", ""), lib, 88).folder == "The Beatles"
+    assert artists.find_match("Radiohed", lib, 88).folder == "Radiohead"
+    assert artists.find_match("Aim", lib, 88).folder is None      # short names need exact match
+    m = artists.find_match("Portishead", lib, 88)
+    assert m.folder is None
+
+
+def fake_mp3(path: Path, artist, album, genre="Rock"):
+    path.write_bytes((b"\xff\xfb\x90\x00" + b"\x00" * 413) * 20)
+    t = mutagen.File(path, easy=True)
+    t.add_tags()
+    t.update(artist=artist, albumartist=artist, album=album, genre=genre, title=path.stem)
+    t.save()
+
+
+class StubMB:
+    def find_release(self, artist, album, tracks=0):
+        return MBRelease("mbid", "rgid", artist, album, "1997", 100)
+
+    def genres(self, rel):
+        return [("art rock", 10), ("alternative rock", 4)]
+
+    def cover(self, rel):
+        return PNG, "image/png"
+
+
+@pytest.fixture
+def env(tmp_path):
+    music = tmp_path / "music"
+    cfg = Config(music, music / "_Holding", tmp_path / "cfg", threshold=88, scan_interval=0)
+    (music / "Radiohead" / "Pablo Honey").mkdir(parents=True)
+    app, pipe = create_app(cfg, StubMB())
+    return cfg, app, pipe
+
+
+def test_end_to_end(env):
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "OK Computer"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohed", "OK Computer")   # typo -> fuzzy match to existing folder
+    fake_mp3(d / "02.mp3", "Radiohed", "OK Computer")
+    new = cfg.holding_dir / "Disc Album"
+    (new / "CD1").mkdir(parents=True)
+    (new / "CD2").mkdir()
+    fake_mp3(new / "CD1" / "01.mp3", "Portishead", "Dummy")
+    fake_mp3(new / "CD2" / "01.mp3", "Portishead", "Dummy")
+
+    pipe.scan()
+    recs = {r["rel"]: r for r in pipe.store.all().values()}
+    assert set(recs) == {"OK Computer", "Disc Album"}       # CD1/CD2 roll up into one album
+    ok = recs["OK Computer"]
+    assert ok["status"] == "review" and ok["dest_artist"] == "Radiohead" and not ok["dest_is_new"]
+    assert ok["genres"] == ["Rock"] and ok["cover_state"] == "downloaded"
+    assert recs["Disc Album"]["dest_is_new"] and recs["Disc Album"]["tracks"] == 2
+
+    # Holding cell is untouched until approval
+    assert (d / "01.mp3").exists() and not (cfg.music_dir / "Radiohead" / "OK Computer").exists()
+    c = app.test_client()
+    assert c.get("/").status_code == 200
+    assert c.get(f"/album/{ok['id']}/cover").status_code == 200
+
+    c.post(f"/album/{ok['id']}/approve", data={"artist": "Radiohead", "folder": "OK Computer", "genres": "Art Rock; Rock"})
+    out = cfg.music_dir / "Radiohead" / "OK Computer"
+    assert (out / "01.mp3").exists() and not d.exists()
+    tags = mutagen.File(out / "01.mp3", easy=True)
+    assert tags["genre"] == ["Art Rock", "Rock"]
+    assert any(k.startswith("APIC") for k in mutagen.File(out / "01.mp3").tags.keys())
+
+    pid = recs["Disc Album"]["id"]
+    c.post(f"/album/{pid}/approve", data={"artist": "Portishead", "folder": "Dummy", "genres": "Electronic"})
+    assert (cfg.music_dir / "Portishead" / "Dummy" / "CD1" / "01.mp3").exists()
+    assert list(cfg.holding_dir.iterdir()) == []
+
+
+def test_refuses_to_overwrite(env):
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "Pablo Honey"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "Pablo Honey")
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    with pytest.raises(ValueError):
+        pipe.approve(r["id"], "Radiohead", "Pablo Honey", "Rock")
+    assert (d / "01.mp3").exists()

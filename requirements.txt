@@ -1,0 +1,6 @@
+mutagen>=1.47
+rapidfuzz>=3.6
+Flask>=3.0
+requests>=2.31
+PyYAML>=6.0
+waitress>=3.0

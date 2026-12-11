@@ -1,0 +1,19 @@
+services:
+  orchenizer:
+    build: .
+    container_name: orchenizer
+    restart: unless-stopped
+    user: "1000:1000"   # run as the owner of your music files
+    ports:
+      - "8080:8080"
+    environment:
+      # MusicBrainz asks every client to identify itself. Put a contact email or URL here.
+      MB_CONTACT: "you@example.com"
+      ARTIST_MATCH_THRESHOLD: "88"   # 0-100, how fuzzy artist-folder matching is
+      SCAN_INTERVAL: "300"           # seconds between holding-cell scans, 0 = manual only
+      EMBED_COVERS: "true"           # also embed cover art in the audio files on approval
+      HOLDING_NAME: "_Holding"       # holding cell folder name inside the library
+    volumes:
+      # Your library root. The holding cell lives inside it as ./_Holding
+      - /path/to/your/Music:/music
+      - ./appdata:/config
