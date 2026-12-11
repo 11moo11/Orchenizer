@@ -30,4 +30,14 @@
    <label style="display:block"><input type="radio" name="auto_lookup" value="manual" {{ 'checked' if not auto_lookup }}> Only read their tags; I'll choose what to look up</label></div></div>
  <div class="bar"><button class="go" name="action" value="lookup">Save</button></div>
 </form>
+<div class="box">
+ <h3>Sounds</h3>
+ <p class="muted">Little mechanical clicks for keys, the knob, the fader and notifications. Public-domain samples bundled with the app, played in this browser only
+  (the <b>Sound</b> key on the faceplate toggles them too).</p>
+ <div class="fields">
+  <label>Interface sounds</label><div><label style="display:block"><input type="checkbox" id="sndOn" checked> On</label></div>
+  <label>Volume</label><div><input type="range" id="sndVol" min="0" max="100" value="60" aria-label="Sound volume" style="width:260px"></div>
+ </div>
+ <div class="bar"><button type="button" id="sndTest">Play a sample</button></div>
+</div>
 {% endblock %}

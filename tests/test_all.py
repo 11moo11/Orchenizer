@@ -726,3 +726,19 @@ def test_every_theme_defines_every_variable():
     for key, t in themes.THEMES.items():
         assert all(v in t for v in themes.VARS), key
     assert themes.DEFAULT_THEME in themes.THEMES
+
+
+def test_sounds_are_bundled_and_credited(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    page = c.get("/").data.decode()
+    assert "/static/sound.js" in page and 'class="snd"' in page
+    js = c.get("/static/sound.js").data.decode()
+    import re
+    names = re.findall(r"'(\w+)'", re.search(r"const NAMES = \[(.*?)\]", js).group(1))
+    assert len(names) >= 8
+    for n in names:
+        r = c.get(f"/static/sounds/{n}.wav")
+        assert r.status_code == 200 and r.data[:4] == b"RIFF", n
+    assert b"CC0" in c.get("/static/sounds/README.txt").data
+    assert b"sndVol" in c.get("/settings/general").data

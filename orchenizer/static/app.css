@@ -333,3 +333,8 @@ details summary { cursor: pointer; font: 800 1.05rem var(--serif); }
   .plate .lcdcell { order: 3; flex: 1 0 100%; border-left: 0 !important; border-top: 2px solid #1b1914; box-shadow: none !important; padding-top: 1rem; }
   .viewdeck .col:first-child { width: auto; }
 }
+
+.plate .snd { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: .4rem; margin-left: auto; padding: 2px 6px; border: 1.5px solid #3b372c; border-radius: 3px; font: 500 10px 'DM Mono', var(--mono); letter-spacing: .2em; text-transform: uppercase; color: #3b372c; }
+.plate .snd:hover { background: rgba(0,0,0,.07); } .plate .snd:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
+.plate .snd .led { width: 6px; height: 6px; } .plate .snd.lit .led { background: var(--led); box-shadow: 0 0 6px var(--led); }
+.sub .bands { margin-left: .6rem; }

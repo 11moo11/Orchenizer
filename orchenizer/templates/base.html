@@ -1,5 +1,5 @@
 <!doctype html>
-<html data-theme="{{ theme }}">
+<html data-theme="{{ theme }}" data-v="{{ ver }}">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Orchenizer</title>
@@ -55,9 +55,9 @@
     <div class="rd"><span>JOB</span><div class="vu" id="vu"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
    </div>
    </div>
-   <div class="msgs" id="lcdMsgs" aria-live="polite" aria-label="Messages"><div class="idle"><span>STANDING BY</span><i class="cur"></i></div></div>
+   <div class="msgs empty" id="lcdMsgs" aria-live="polite" aria-label="Messages"><div class="idle"><span>STANDING BY</span><i class="cur"></i></div></div>
   </div>
-  <div class="sub"><span>Music sorting unit</span><span class="mdl">OR-1</span><span class="bands"><i></i><i></i><i></i></span></div>
+  <div class="sub"><span>Music sorting unit</span><span class="mdl">OR-1</span><button type="button" class="snd" aria-pressed="true" title="Interface sounds on/off (volume is in Settings)"><i class="led"></i>Sound</button><span class="bands"><i></i><i></i><i></i></span></div>
  </div>
  <nav class="cell keys" aria-label="Main"><span class="legend">Mode</span>
   <a href="/" class="key nav {{ 'on' if page == 'review' }}"><i class="idx">01</i><i class="led"></i><span class="kt">Review</span></a>
@@ -68,6 +68,7 @@
 </header>
 {% block deck %}{% endblock %}
 <div id="toasts" role="status" aria-live="polite"></div>
+<script src="/static/sound.js?v={{ ver }}"></script>
 <script>window.__flashes = {{ get_flashed_messages(with_categories=true)|tojson }};</script>
 <script>
 (function () {
@@ -116,8 +117,16 @@
     if (ms) m.timer = setTimeout(() => lcdDrop(id), Math.max(ms, 6000));
     idle(); return m;
   }
+  const heard = {};
+  function hear(o) {
+    const kind = o.kind || 'info', key = (o.id || '') + kind; if (kind === 'progress' || (o.id && heard[key])) return;
+    if (o.id) heard[key] = 1;
+    if (!window.sfx) return;
+    if (kind === 'error') sfx.play('deny'); else sfx.play('chime', {rate: kind === 'warn' ? .8 : kind === 'success' ? 1.25 : 1});
+  }
   window.toast = function (o) {
     const kind = o.kind || 'info';
+    hear(o);
     if (box && lcdVisible()) { if (o.id && live[o.id]) dismiss(live[o.id]); return lcdPut(o); }
     if (box && o.id && lcdLive[o.id]) lcdDrop(o.id);
     let t = o.id && live[o.id];

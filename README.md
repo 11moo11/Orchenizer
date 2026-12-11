@@ -55,7 +55,7 @@ Open **Settings** in the web UI.
 - **Themes** - *Record Store* (default: walnut crate panelling, cream record sleeves, 70s stripes), *Sleeve* (the
   light version), plus Modern dark/light, Midnight, Solarized and High contrast, and a custom CSS box (override the
   `--bg`, `--accent`, ... variables or anything else). All fonts and textures ship inside the app - nothing is
-  loaded from other sites (fonts: Fraunces, DM Sans, Courier Prime, DM Mono, Doto, all OFL; see `orchenizer/static/fonts/README.txt`).
+  loaded from other sites (fonts: Fraunces, DM Sans, Courier Prime, DM Mono, Doto, all OFL; see `orchenizer/static/fonts/README.txt`). Interface sounds are public-domain (CC0) samples by Kenney and OwlishMedia, credited in `orchenizer/static/sounds/README.txt`; they can be muted with the Sound key on the faceplate or in Settings → General.
 - **Scripts** - Python files in `/config/scripts`, run in filename order. Hooks: `on_process(album, ctx)`
   (before review - change genres, artist folder, album folder, add warnings) and `on_filed(album, ctx)` (after
   an album is moved). **The genre downsampler is itself a script** (`10_genre_downsample.py`): edit it to change

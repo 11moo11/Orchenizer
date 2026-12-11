@@ -98,7 +98,7 @@
   document.getElementById('selErr').onclick = () => setAll(c => c.dataset.errored === '1');
   cards.forEach((c, i) => c.addEventListener('click', e => {
     if (e.target.closest('input[type=text],button,a,select,textarea,datalist')) return;
-    if (e.target !== boxes[i]) boxes[i].checked = !boxes[i].checked;
+    if (e.target !== boxes[i]) { boxes[i].checked = !boxes[i].checked; if (window.sfx) sfx.play('box', {rate: boxes[i].checked ? 1.06 : .9}); }
     refresh();
   }));
   form.addEventListener('submit', e => {
@@ -172,7 +172,7 @@
     }
     refresh();
   }
-  function setMode(m) { mode = Math.max(0, Math.min(2, m)); localStorage.setItem('orch.filter', MODES[mode]); applyFilter(); }
+  function setMode(m) { const was = mode; mode = Math.max(0, Math.min(2, m)); if (mode !== was && window.sfx) sfx.play('detent', {rate: .9 + mode * .12}); localStorage.setItem('orch.filter', MODES[mode]); applyFilter(); }
   if (knob) {
     let drag = null;
     knob.addEventListener('pointerdown', e => { drag = {x: e.clientX, y: e.clientY, moved: false}; knob.setPointerCapture(e.pointerId); });
@@ -212,7 +212,7 @@
     form.style.setProperty('--tw', Math.round(v ? 110 + t * 170 : 360 + t * 220) + 'px');
   }
   size.addEventListener('input', () => { applySize(); localStorage.setItem('orch.size', size.value); });
-  document.querySelectorAll('.vkeys button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v, true)));
+  document.querySelectorAll('.vkeys button').forEach(b => b.addEventListener('click', () => { setView(b.dataset.v, true); if (window.sfx) sfx.play('on', {rate: 1 + VIEWS.indexOf(b.dataset.v) * .08}); }));
   setView(localStorage.getItem('orch.view'), false);
   applyFilter();
 })();
