@@ -440,3 +440,17 @@ def test_legacy_skipped_albums_return_to_review(tmp_path):
     st.put("x", {"id": "x", "rel": "x", "status": "skipped", "notes": []})
     Pipeline(Config(tmp_path, tmp_path / "h", tmp_path / "c"), st, None, None)
     assert st.get("x")["status"] == "review"
+
+
+def test_no_musicbrainz_match_counts_as_errored(env):
+    cfg, app, pipe = env
+    class NoMatch(StubMB):
+        def find_release(self, *a, **k): return None
+    pipe.mb = NoMatch()
+    d = cfg.holding_dir / "Obscure"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Nobody", "Obscure")
+    pipe.scan()
+    rec = next(iter(pipe.store.all().values()))
+    assert any("No confident MusicBrainz match" in n for n in rec["notes"])
+    assert 'data-errored="1"' in app.test_client().get("/").data.decode()

@@ -43,8 +43,9 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
 
     # ---- review queue -------------------------------------------------------------
     def is_errored(r: dict) -> bool:
+        """Anything that needs a human look: processing errors, failed lookups, no MusicBrainz match."""
         return r["status"] == "error" or bool(r.get("mb_failed")) or any(
-            "failed" in n.lower() for n in r.get("notes", []))
+            "failed" in n.lower() or "no confident musicbrainz match" in n.lower() for n in r.get("notes", []))
 
     @app.get("/")
     def index():
