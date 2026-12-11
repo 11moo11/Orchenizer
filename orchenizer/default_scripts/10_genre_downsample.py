@@ -8,6 +8,8 @@ from orchenizer import genres
 
 NAME = "Genre downsampler"
 DESCRIPTION = "Maps MusicBrainz genres onto your own genre list (rules: Settings -> Genres)."
+# This script owns the Genres tab in Settings: it is shown only while the script is enabled.
+SETTINGS_TAB = {"label": "Genres", "page": "genres"}
 
 
 def on_process(album, ctx):

@@ -274,3 +274,60 @@ def test_script_guards(env):
     assert c.get("/settings/scripts/10_genre_downsample.py/edit").status_code == 403
     assert c.post("/settings/scripts/new", data={"name": "a"}).status_code == 403
     assert c.get("/settings/scripts").status_code == 200   # listing still works read-only
+
+
+def test_genres_tab_follows_the_script(env):
+    cfg, app, pipe = env
+    c = app.test_client()
+    assert b"/settings/genres" in c.get("/settings/themes").data              # script on -> tab shown
+    assert c.get("/settings").headers["Location"].endswith("/settings/genres")
+    c.post("/settings/scripts/10_genre_downsample.py/toggle")                  # script off
+    assert b"/settings/genres" not in c.get("/settings/themes").data
+    r = c.get("/settings/genres")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/settings/scripts")
+    assert c.get("/settings").headers["Location"].endswith("/settings/themes")
+    c.post("/settings/scripts/10_genre_downsample.py/toggle")                  # back on
+    assert c.get("/settings/genres").status_code == 200
+
+
+def test_script_defined_tab_and_settings(env):
+    cfg, app, pipe = env
+    (pipe.scripts.dir / "40_suffix.py").write_text(
+        'SETTINGS_TAB = {"label": "Suffix", "fields": [\n'
+        ' {"key": "suffix", "label": "Suffix", "type": "text", "default": " [a]"},\n'
+        ' {"key": "on", "type": "bool", "default": True},\n'
+        ' {"key": "n", "type": "number", "default": 1}]}\n'
+        'def on_process(album, ctx):\n'
+        '    if ctx.settings["on"]:\n        album["folder_name"] += ctx.settings["suffix"]\n')
+    c = app.test_client()
+    assert b"Suffix" in c.get("/settings/themes").data and c.get("/settings/tab/40_suffix").status_code == 200
+
+    def run(name):
+        d = cfg.holding_dir / name
+        d.mkdir(parents=True, exist_ok=True)
+        fake_mp3(d / "01.mp3", "Radiohead", name)
+        pipe.scan()
+        return next(r for r in pipe.store.all().values() if r["rel"] == name)
+    assert run("One")["folder_name"] == "One [a]"                              # default value used
+    c.post("/settings/tab/40_suffix", data={"suffix": "!!", "on": "on", "n": "3"})
+    assert run("Two")["folder_name"] == "Two!!"
+    c.post("/settings/tab/40_suffix", data={"suffix": "!!", "n": "3"})         # checkbox off
+    assert run("Three")["folder_name"] == "Three"
+    c.post("/settings/scripts/40_suffix.py/toggle")                            # script off -> tab gone
+    assert c.get("/settings/tab/40_suffix").status_code == 404
+
+
+def test_untouched_old_default_script_is_upgraded(tmp_path):
+    from orchenizer.scripts import LEGACY, ScriptManager
+    from orchenizer.settings import Settings
+    cfg = Config(tmp_path / "m", tmp_path / "m" / "_H", tmp_path / "cfg")
+    sd = cfg.config_dir / "scripts"
+    sd.mkdir(parents=True)
+    (sd / ".seeded").touch()
+    (sd / "10_genre_downsample.py").write_bytes(b"old")
+    LEGACY["10_genre_downsample.py"].add(__import__("hashlib").sha256(b"old").hexdigest())
+    mgr = ScriptManager(cfg, Settings(cfg.config_dir / "s.json"), lambda: {}, Path("orchenizer/default_scripts"))
+    assert b"SETTINGS_TAB" in (sd / "10_genre_downsample.py").read_bytes()
+    (sd / "10_genre_downsample.py").write_bytes(b"# my own edits\n")                # edited -> left alone
+    ScriptManager(cfg, Settings(cfg.config_dir / "s.json"), lambda: {}, Path("orchenizer/default_scripts"))
+    assert (sd / "10_genre_downsample.py").read_bytes() == b"# my own edits\n"

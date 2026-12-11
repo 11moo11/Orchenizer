@@ -1,0 +1,21 @@
+{% extends "settings_base.html" %}
+{% block tab %}
+<form method="post" class="box">
+ <h3>{{ spec.label }} <span class="muted" style="font-weight:normal">&middot; from {{ spec.file }}</span></h3>
+ <div class="fields">
+ {% for f in fields %}
+  <label>{{ f.label or f.key }}</label>
+  <div>
+  {% set v = values[f.key] %}{% set kind = f.type or 'text' %}
+  {% if kind == 'bool' %}<input type="checkbox" name="{{ f.key }}" {{ 'checked' if v }}>
+  {% elif kind == 'select' %}<select name="{{ f.key }}">{% for c in f.choices or [] %}<option {{ 'selected' if c == v }}>{{ c }}</option>{% endfor %}</select>
+  {% elif kind == 'textarea' %}<textarea name="{{ f.key }}" rows="6">{{ v }}</textarea>
+  {% elif kind == 'number' %}<input type="number" step="any" name="{{ f.key }}" value="{{ v }}">
+  {% else %}<input type="text" name="{{ f.key }}" value="{{ v }}">{% endif %}
+  {% if f.help %}<div class="muted">{{ f.help }}</div>{% endif %}
+  </div>
+ {% else %}<span class="muted">This script declares no fields.</span><span></span>{% endfor %}
+ </div>
+ <div class="bar"><button class="go">Save</button></div>
+</form>
+{% endblock %}

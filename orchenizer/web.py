@@ -34,7 +34,8 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     def inject():
         s = settings.get()
         theme = s["theme"] if s["theme"] in themes.THEMES else "dark"
-        return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"]}
+        return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"],
+                "script_tabs": scripts.tabs()}
 
     @app.get("/health")
     def health():
@@ -104,10 +105,17 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     # ---- settings -----------------------------------------------------------------
     @app.get("/settings")
     def settings_home():
-        return redirect(url_for("settings_genres"))
+        tabs = scripts.tabs()
+        return redirect(tab_url(tabs[0]) if tabs else url_for("settings_themes"))
+
+    def tab_url(t):
+        return url_for("settings_genres") if t["page"] == "genres" else url_for("settings_script_tab", slug=t["slug"])
 
     @app.route("/settings/genres", methods=["GET", "POST"])
     def settings_genres():
+        if not any(t["page"] == "genres" for t in scripts.tabs()):
+            flash("The Genres tab comes from the Genre downsampler script, which is switched off.")
+            return redirect(url_for("settings_scripts"))
         rules, tester, result = rules_fn(), "", None
         form = {"text": genres.to_text(rules), "max_genres": rules["max_genres"],
                 "unmatched": rules["unmatched"], "other_name": rules["other_name"]}
@@ -147,6 +155,35 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
                           "final": genres.downsample(cands, new), "rules": new}
         return render_template("settings_genres.html", page="settings", tab="genres", form=form,
                                tester=tester, result=result)
+
+    @app.route("/settings/tab/<slug>", methods=["GET", "POST"])
+    def settings_script_tab(slug):
+        tab = next((t for t in scripts.tabs() if t["slug"] == slug and not t["page"]), None)
+        if not tab:
+            abort(404)
+        fields = [f for f in tab["fields"] if "key" in f]
+        if request.method == "POST":
+            values = {}
+            for f in fields:
+                raw, kind = request.form.get(f["key"], ""), f.get("type", "text")
+                if kind == "bool":
+                    values[f["key"]] = f["key"] in request.form
+                elif kind == "number":
+                    try:
+                        values[f["key"]] = float(raw) if "." in raw else int(raw)
+                    except ValueError:
+                        values[f["key"]] = f.get("default")
+                elif kind == "select":
+                    values[f["key"]] = raw if raw in f.get("choices", []) else f.get("default")
+                else:
+                    values[f["key"]] = raw
+            allv = settings.get()["script_settings"]
+            allv[tab["file"]] = values
+            settings.update(script_settings=allv)
+            flash(f"{tab['label']} saved")
+            return redirect(url_for("settings_script_tab", slug=slug))
+        return render_template("settings_script_tab.html", page="settings", tab=slug, spec=tab, fields=fields,
+                               values=scripts.script_settings(tab["file"], fields))
 
     @app.route("/settings/themes", methods=["GET", "POST"])
     def settings_themes():

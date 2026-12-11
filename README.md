@@ -47,7 +47,7 @@ To build from source instead: `docker build -t orchenizer .` and point `image:` 
 
 Open **Settings** in the web UI.
 
-- **Genres** - edit your genre list and keywords, how many genres to keep, and what happens when nothing
+- **Genres** - this tab belongs to the *Genre downsampler* script and is shown only while that script is on. Edit your genre list and keywords, how many genres to keep, and what happens when nothing
   matches. The page explains the scoring and has a **tester**: type genres as MusicBrainz might return them
   (`symphonic black metal*5, shoegaze*2`) and see which keyword scored what, without saving.
 - **Themes** - Dark, Light, Midnight, Solarized, High contrast, plus a custom CSS box (override the `--bg`,
@@ -55,7 +55,8 @@ Open **Settings** in the web UI.
 - **Scripts** - Python files in `/config/scripts`, run in filename order. Hooks: `on_process(album, ctx)`
   (before review - change genres, artist folder, album folder, add warnings) and `on_filed(album, ctx)` (after
   an album is moved). **The genre downsampler is itself a script** (`10_genre_downsample.py`): edit it to change
-  the algorithm, switch it off to get the plain best MusicBrainz genre, or restore the shipped copy. Errors in a
+  the algorithm, switch it off to get the plain best MusicBrainz genre, or restore the shipped copy. A script can add its own tab with `SETTINGS_TAB` (an auto-generated form; values arrive as `ctx.settings`),
+  shown only while the script is enabled. Errors in a
   script are shown on the album card and in the script log and never stop the queue.
   After changing rules or scripts, **Re-run scripts on waiting albums** applies them to what is in the Review tab.
 

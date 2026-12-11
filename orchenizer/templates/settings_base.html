@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <div class="tabs">
- <a href="/settings/genres" class="{{ 'on' if tab == 'genres' }}">Genres</a>
+ {% for t in script_tabs %}<a href="{{ '/settings/genres' if t.page == 'genres' else '/settings/tab/' ~ t.slug }}" class="{{ 'on' if tab == t.slug }}" title="From {{ t.file }}">{{ t.label }}</a>{% endfor %}
  <a href="/settings/themes" class="{{ 'on' if tab == 'themes' }}">Themes</a>
  <a href="/settings/scripts" class="{{ 'on' if tab == 'scripts' }}">Scripts</a>
 </div>

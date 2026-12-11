@@ -3,17 +3,17 @@
 <div class="box">
  <p>Scripts are Python files in <code>/config/scripts</code>. They run in filename order and can change an album at two points:
   <code>on_process(album, ctx)</code> (before it waits for your review) and <code>on_filed(album, ctx)</code> (after it was moved into the library).
-  The genre downsampler is itself a script, so you can edit or replace it.</p>
+  The genre downsampler is itself a script, so you can edit or replace it. A script can also add its own tab to Settings (<code>SETTINGS_TAB</code>, see the reference below): the Genres tab exists only while the downsampler is switched on.</p>
  <p class="note">&#9888; Scripts run with full access to this container and your music folder. Only add code you trust,
   and keep this page off the public internet (the app has no login). Set <code>SCRIPT_EDITOR=false</code> to turn editing off.</p>
 </div>
 
-<table class="box"><tr><th></th><th>Script</th><th>Hooks</th><th></th></tr>
+<table class="box"><tr><th></th><th>Script</th><th>Hooks / tab</th><th></th></tr>
 {% for s in items %}
  <tr><td><form method="post" action="/settings/scripts/{{ s.file }}/toggle"><button title="{{ 'Disable' if s.enabled else 'Enable' }}">{{ 'On' if s.enabled else 'Off' }}</button></form></td>
  <td><b>{{ s.name }}</b> <span class="muted">{{ s.file }}</span><br><span class="muted">{{ s.description }}</span>
   {% if s.error %}<pre class="note">{{ s.error }}</pre>{% endif %}</td>
- <td>{{ s.hooks|join(', ') or '—' }}</td>
+ <td>{{ s.hooks|join(', ') or '—' }}{% if s.tab %}<br><span class="tag">tab: {{ s.tab }}</span>{% endif %}</td>
  <td>{% if editor %}<a href="/settings/scripts/{{ s.file }}/edit"><button type="button">Edit</button></a>{% endif %}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">No scripts.</td></tr>{% endfor %}
 </table>
@@ -24,7 +24,8 @@
 <details class="box"><summary>Script reference</summary>
  <p><code>album</code> is a dict; change it in place. Keys: <code>artist, album, year, tracks, old_genres, genre_candidates, genres,
  dest_artist, folder_name, cover_state, mb, notes, rel</code> (and <code>dest</code> in <code>on_filed</code>).
- <code>ctx</code> gives <code>config_dir, music_dir, holding_dir, genre_rules(), log(msg)</code>. Exceptions are caught,
+ <code>ctx</code> gives <code>config_dir, music_dir, holding_dir, genre_rules(), log(msg)</code> and <code>settings</code> (this script's saved tab values).
+ Add <code>SETTINGS_TAB = {"label": "Mine", "fields": [{"key": "x", "label": "X", "type": "text|number|bool|select|textarea", "default": ""}]}</code> to show a tab only while the script is on. Exceptions are caught,
  shown on the album's card and in the log below; they never stop the queue. Saved edits are picked up immediately.
  Use <i>Re-run scripts on waiting albums</i> to apply changes to what is already in the Review tab.</p>
  <pre>{{ tmpl }}</pre></details>

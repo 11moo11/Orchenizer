@@ -4,7 +4,7 @@ import os
 import threading
 from pathlib import Path
 
-DEFAULTS = {"theme": "dark", "custom_css": "", "scripts_disabled": []}
+DEFAULTS = {"theme": "dark", "custom_css": "", "scripts_disabled": [], "script_settings": {}}
 
 
 class Settings:
