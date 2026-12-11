@@ -4,6 +4,7 @@ import logging
 import re
 import shutil
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import artists, genres as genre_mod, tags
@@ -17,21 +18,53 @@ COVER_NAMES = ("cover", "folder", "front", "albumart")
 IMG_EXT = (".jpg", ".jpeg", ".png")
 
 
+DISC_SUFFIX_RE = re.compile(r"\s*[\(\[]?\s*(cd|disc|disk)\s*\d+\s*[\)\]]?\s*$", re.I)
+
+
+@dataclass
+class Group:
+    rel: str                 # unique key, also what is shown in the UI
+    files: list[Path]
+    root: Path | None        # the album's own folder, or None for loose files
+    album: str = ""          # grouping key for loose files
+    albumartist: str = ""
+
+
 def album_id(rel: str) -> str:
     return hashlib.sha1(rel.encode()).hexdigest()[:12]
 
 
-def discover(holding: Path) -> dict[str, list[Path]]:
-    """Map album root dir -> its audio files. Multi-disc subfolders roll up to the parent."""
-    found: dict[Path, list[Path]] = {}
+def discover(holding: Path) -> list[Group]:
+    """Find albums in the holding cell.
+
+    A folder holding one album is moved as-is (multi-disc subfolders roll up to the parent).
+    Loose files, and folders mixing several albums, are grouped by their album tag instead.
+    """
+    by_dir: dict[Path, list[Path]] = {}
     for p in sorted(holding.rglob("*")):
         if p.is_file() and p.suffix.lower() in tags.AUDIO_EXT and not p.name.startswith("."):
             root = p.parent
             if DISC_RE.match(root.name) and root.parent != holding:
                 root = root.parent
-            if root != holding:  # loose files directly in the holding cell are skipped
-                found.setdefault(root, []).append(p)
-    return {str(k): v for k, v in found.items()}
+            by_dir.setdefault(root, []).append(p)
+
+    groups: list[Group] = []
+    for root, files in by_dir.items():
+        loose = root == holding
+        split: dict[tuple[str, str], list[Path]] = {}
+        for f in files:
+            album, aa, _ = tags.quick(f)
+            album = DISC_SUFFIX_RE.sub("", album).strip()
+            split.setdefault((album, aa), []).append(f)
+        albums = {k[0] for k in split if k[0]}
+        if not loose and len(albums) <= 1:
+            groups.append(Group(str(root.relative_to(holding)), files, root))
+            continue
+        where = "" if loose else f"{root.relative_to(holding)}/"
+        for (album, aa), fs in split.items():
+            name = album or "Unknown Album"
+            groups.append(Group(f"{where}[loose] {aa + ' - ' if aa else ''}{name}", fs, None, name, aa))
+    return groups
 
 
 def signature(files: list[Path]) -> str:
@@ -61,19 +94,18 @@ class Pipeline:
             return
         try:
             self.cfg.holding_dir.mkdir(parents=True, exist_ok=True)
-            albums = discover(self.cfg.holding_dir)
-            live = {album_id(str(Path(r).relative_to(self.cfg.holding_dir))) for r in albums}
+            groups = discover(self.cfg.holding_dir)
+            live = {album_id(g.rel) for g in groups}
             for aid, rec in self.store.all().items():  # forget albums that vanished
                 if aid not in live and rec["status"] != "moved":
                     self.store.delete(aid)
-            for root, files in albums.items():
-                rel = str(Path(root).relative_to(self.cfg.holding_dir))
-                aid, sig = album_id(rel), signature(files)
+            for g in groups:
+                aid, sig = album_id(g.rel), signature(g.files)
                 rec = self.store.get(aid)
                 if rec and rec.get("sig") == sig and rec["status"] in ("review", "skipped", "error"):
                     continue
-                self.status = f"processing {rel}"
-                self._process(aid, rel, Path(root), files, sig)
+                self.status = f"processing {g.rel}"
+                self._process(aid, g, sig)
         finally:
             self.status = "idle"
             self.busy.release()
@@ -84,14 +116,19 @@ class Pipeline:
             self.store.delete(aid)
         self.scan()
 
-    def _process(self, aid, rel, root: Path, files, sig):
-        rec = {"id": aid, "rel": rel, "sig": sig, "status": "error", "notes": []}
+    def _process(self, aid: str, g: Group, sig: str):
+        rel, files, root = g.rel, g.files, g.root
+        loose = root is None
+        rec = {"id": aid, "rel": rel, "sig": sig, "status": "error", "notes": [], "loose": loose}
         try:
             t = tags.read_album(files)
             notes = rec["notes"]
             if t.unreadable:
                 notes.append(f"{t.unreadable} file(s) had unreadable tags")
-            artist, album = t.artist or "Unknown Artist", t.album or root.name
+            artist = t.artist or "Unknown Artist"
+            album = g.album or t.album or (root.name if root else "Unknown Album")
+            if loose and album == "Unknown Album":
+                notes.append("Loose files with no album tag - rename the folder below")
 
             mb_rel, mb_genres = None, []
             try:
@@ -103,7 +140,12 @@ class Pipeline:
             except Exception as e:
                 notes.append(f"MusicBrainz lookup failed: {e}")
 
-            cover = find_cover(root)
+            # Where cover art lives: inside the album folder, or - for loose files - next to
+            # them only if they are alone there; downloads for loose albums go to the config dir.
+            src_dir = root or files[0].parent
+            sole = loose and all(f.parent == src_dir for f in files) and \
+                len(files) == sum(1 for x in src_dir.iterdir() if x.suffix.lower() in tags.AUDIO_EXT)
+            cover = find_cover(root) if root else (find_cover(src_dir) if sole else None)
             cover_state = "existing file" if cover else None
             if not cover and any(tags.has_embedded_cover(f) for f in files):
                 cover_state = "embedded"
@@ -111,13 +153,18 @@ class Pipeline:
                 got = self.mb.cover(mb_rel)
                 if got:
                     data, mime = got
-                    cover = root / ("cover.png" if mime == "image/png" else "cover.jpg")
+                    ext = "png" if mime == "image/png" else "jpg"
+                    if root:
+                        cover = root / f"cover.{ext}"
+                    else:
+                        (self.cfg.config_dir / "covers").mkdir(parents=True, exist_ok=True)
+                        cover = self.cfg.config_dir / "covers" / f"{aid}.{ext}"
                     cover.write_bytes(data)
                     cover_state = "downloaded"
             if not cover_state:
                 notes.append("No cover art found")
 
-            candidates = mb_genres or [(g, 1) for g in t.genres]
+            candidates = mb_genres or [(g_, 1) for g_ in t.genres]
             rules = genre_mod.load_rules(self.cfg.genres_file, self.default_genres)
             new_genres = genre_mod.downsample(candidates, rules)
 
@@ -128,12 +175,14 @@ class Pipeline:
                 status="review",
                 artist=use_artist, album=album, year=t.year or (mb_rel.year if mb_rel else ""),
                 tracks=len(files), old_genres=t.genres, genres=new_genres,
-                raw_genres=[g for g, _ in candidates],
+                raw_genres=[x for x, _ in candidates],
                 mb={"id": mb_rel.mbid, "score": mb_rel.score, "title": mb_rel.title} if mb_rel else None,
-                cover=str(cover.relative_to(root)) if cover else None, cover_state=cover_state,
+                cover=cover.name if cover else None, cover_abs=str(cover) if cover else None,
+                cover_state=cover_state,
                 dest_artist=m.folder or artists.sanitize(use_artist),
                 dest_is_new=m.folder is None, match_score=m.score, candidates=m.candidates,
-                folder_name=root.name,
+                folder_name=artists.sanitize(album) if loose else root.name,
+                files=[str(f.relative_to(self.cfg.holding_dir)) for f in files],
             )
         except Exception as e:  # keep one bad album from blocking the queue
             log.exception("processing %s failed", rel)
@@ -145,8 +194,13 @@ class Pipeline:
         rec = self.store.get(aid)
         if not rec or rec["status"] != "review":
             raise ValueError("Album is not awaiting review")
-        root = self.cfg.holding_dir / rec["rel"]
-        files = [Path(p) for p in discover_files(root)]
+        holding = self.cfg.holding_dir
+        loose = rec.get("loose", False)
+        files = [holding / f for f in rec["files"]] if loose else \
+            [Path(p) for p in discover_files(holding / rec["rel"])]
+        missing = [f.name for f in files if not f.exists()]
+        if missing:
+            raise ValueError(f"Files changed since processing ({missing[0]}...) - reprocess it")
         genres = [g.strip() for g in genre_text.split(";") if g.strip()]
 
         existing = artists.list_artists(self.cfg.music_dir, self.cfg.holding_dir)
@@ -155,19 +209,44 @@ class Pipeline:
         if dest.exists():
             raise ValueError(f"Destination already exists: {dest.relative_to(self.cfg.music_dir)}")
 
+        targets = {}
+        if loose:  # multi-disc loose files go into "Disc N" subfolders
+            discs = {f: tags.quick(f)[2] for f in files}
+            multi = max(discs.values(), default=0) > 1
+            for f in files:
+                sub = f"Disc {discs[f] or 1}" if multi else ""
+                targets[f] = dest / sub / f.name
+            if len(set(targets.values())) != len(targets):
+                raise ValueError("Two files would have the same name in the album folder")
+
         if genres:
             tags.write_genres(files, genres)
-        if self.cfg.embed_covers and rec.get("cover"):
-            img = root / rec["cover"]
-            mime = "image/png" if img.suffix.lower() == ".png" else "image/jpeg"
+        cover = Path(rec["cover_abs"]) if rec.get("cover_abs") else None
+        if self.cfg.embed_covers and cover and cover.exists():
+            mime = "image/png" if cover.suffix.lower() == ".png" else "image/jpeg"
             for f in files:
                 try:
-                    tags.embed_cover(f, img.read_bytes(), mime)
+                    tags.embed_cover(f, cover.read_bytes(), mime)
                 except Exception as e:
                     log.warning("could not embed cover in %s: %s", f, e)
+
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(root), str(dest))
-        self._prune_empty(root.parent)
+        if loose:
+            sources = {f.parent for f in files}
+            for f, t in targets.items():
+                t.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(f), str(t))
+            if cover and cover.exists():
+                shutil.copy(cover, dest / f"cover{cover.suffix.lower()}")
+                in_holding = holding in cover.parents
+                if not in_holding or not any(p.suffix.lower() in tags.AUDIO_EXT for p in cover.parent.iterdir()):
+                    cover.unlink()  # our cached download, or a cover whose album has left
+            for d in sources:
+                self._prune_empty(d)
+        else:
+            root = holding / rec["rel"]
+            shutil.move(str(root), str(dest))
+            self._prune_empty(root.parent)
         rec.update(status="moved", dest=str(dest.relative_to(self.cfg.music_dir)))
         self.store.put(aid, rec)
         return rec["dest"]

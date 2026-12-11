@@ -107,3 +107,46 @@ def test_refuses_to_overwrite(env):
     with pytest.raises(ValueError):
         pipe.approve(r["id"], "Radiohead", "Pablo Honey", "Rock")
     assert (d / "01.mp3").exists()
+
+
+def test_loose_files(env):
+    cfg, app, pipe = env
+    h = cfg.holding_dir
+    h.mkdir(parents=True, exist_ok=True)
+    def trk(name, artist, album, disc=None, folder=h):
+        fake_mp3(folder / name, artist, album)
+        if disc:
+            t = mutagen.File(folder / name, easy=True)
+            t["discnumber"] = disc
+            t.save()
+    # two albums, one of them 2 discs, all dumped loose in the root
+    trk("a1.mp3", "Radiohed", "OK Computer")
+    trk("a2.mp3", "Radiohed", "OK Computer")
+    trk("b1.mp3", "Portishead", "Dummy", "1/2")
+    trk("b2.mp3", "Portishead", "Dummy (Disc 2)", "2/2")
+    # a folder that mixes two albums
+    mix = h / "dump"
+    mix.mkdir()
+    trk("c1.mp3", "Bjork", "Homogenic", folder=mix)
+    trk("d1.mp3", "Bjork", "Vespertine", folder=mix)
+    (h / "cover.jpg").write_bytes(b"x")   # stray image must not break anything
+
+    pipe.scan()
+    recs = {r["rel"]: r for r in pipe.store.all().values()}
+    assert len(recs) == 4, list(recs)
+    ok = next(r for r in recs.values() if r["album"] == "OK Computer")
+    dummy = next(r for r in recs.values() if r["album"] == "Dummy")
+    assert ok["loose"] and ok["dest_artist"] == "Radiohead" and ok["folder_name"] == "OK Computer"
+    assert dummy["tracks"] == 2 and dummy["dest_is_new"]
+
+    c = app.test_client()
+    assert c.get("/").status_code == 200
+    for r in (ok, dummy):
+        c.post(f"/album/{r['id']}/approve", data={"artist": r["dest_artist"], "folder": r["folder_name"], "genres": "Rock"})
+    assert (cfg.music_dir / "Radiohead" / "OK Computer" / "a1.mp3").exists()
+    assert (cfg.music_dir / "Radiohead" / "OK Computer" / "cover.png").exists()
+    assert (cfg.music_dir / "Portishead" / "Dummy" / "Disc 1" / "b1.mp3").exists()
+    assert (cfg.music_dir / "Portishead" / "Dummy" / "Disc 2" / "b2.mp3").exists()
+    left = {p.name for p in h.rglob("*.mp3")}
+    assert left == {"c1.mp3", "d1.mp3"}
+    assert len(list((cfg.config_dir / "covers").glob("*"))) == 2  # only the two unfiled albums keep a cached cover

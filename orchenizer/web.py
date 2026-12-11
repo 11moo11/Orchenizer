@@ -81,10 +81,11 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     @app.get("/album/<aid>/cover")
     def cover(aid):
         rec = pipe.store.get(aid)
-        if not rec or not rec.get("cover"):
+        if not rec or not rec.get("cover_abs"):
             abort(404)
-        path = (cfg.holding_dir / rec["rel"] / rec["cover"]).resolve()
-        if cfg.holding_dir.resolve() not in path.parents or not path.is_file():
+        path = Path(rec["cover_abs"]).resolve()
+        allowed = (cfg.holding_dir.resolve(), (cfg.config_dir / "covers").resolve())
+        if not any(a in path.parents for a in allowed) or not path.is_file():
             abort(404)
         return send_file(path)
 

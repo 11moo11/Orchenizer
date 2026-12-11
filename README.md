@@ -23,6 +23,11 @@ Music/                      <- mounted at /music (your library root)
    (`Beyonce` -> `Beyoncé`, `Radiohed` -> `Radiohead`, `Beatles` -> `The Beatles`); with no match above the
    threshold a new artist folder is created. The review screen shows which happened and how close the match was.
 
+**Loose files are fine.** Dump files straight into `_Holding/` (or a folder that mixes several albums) and they
+are grouped into albums by their album tag, then filed as `Artist/Album/`. Multi-disc albums are split into
+`Disc 1`, `Disc 2`... from the disc-number tag. Because the folder name comes from the tags, review it on the
+approval screen; files with no album tag land in "Unknown Album" with a warning so you can name them yourself.
+
 Safety: an existing destination is never overwritten, and short names (4 characters or fewer) only match exactly.
 
 ## Run
@@ -49,6 +54,5 @@ Genre rules live in `/config/genres.yml` (seeded on first run). Each of your gen
 ## Notes
 
 - Formats: mp3, flac, m4a/mp4, ogg/opus (cover embedding: mp3, flac, m4a). Multi-disc folders (`CD1`, `Disc 2`) stay together.
-- Audio files loose in the root of `_Holding` are ignored; put them in a folder.
 - There is no login. Keep the port on your LAN, or put it behind a reverse proxy.
 - Tests: `pip install -r requirements.txt pytest && pytest`

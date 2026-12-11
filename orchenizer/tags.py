@@ -57,6 +57,17 @@ def read_album(files: list[Path]) -> AlbumTags:
     return out
 
 
+def quick(f: Path) -> tuple[str, str, int]:
+    """(album, albumartist, disc number) for one file; blanks/0 when unknown."""
+    try:
+        a = mutagen.File(f, easy=True)
+    except Exception:
+        a = None
+    t = a.tags if a else None
+    disc = _first(t, "discnumber").split("/")[0].strip()
+    return _first(t, "album"), _first(t, "albumartist"), int(disc) if disc.isdigit() else 0
+
+
 def has_embedded_cover(f: Path) -> bool:
     try:
         a = mutagen.File(f)
