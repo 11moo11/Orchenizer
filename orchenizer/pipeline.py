@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import artists, genres as genre_mod, tags
+from . import artists, genres as genre_mod, quality, tags
 from .config import Config
 from .musicbrainz import MusicBrainz
 from .store import Store
@@ -99,6 +99,7 @@ class Pipeline:
         self.next_label: str | None = None
         self._seq = 0
         self._again = False
+        self._dest_cache: dict = {}
         for aid, rec in store.all().items():  # the Skip button is gone; put old skipped albums back in review
             if rec["status"] == "skipped":
                 rec["status"] = "review"
@@ -168,7 +169,7 @@ class Pipeline:
         for g in groups:
             aid, sig = album_id(g.rel), signature(g.files)
             rec = self.store.get(aid)
-            if rec and rec.get("sig") == sig and rec["status"] in ("review", "error") \
+            if rec and rec.get("sig") == sig and rec["status"] in ("review", "error", "waiting") \
                     and not self._due(rec) and not rec.get("reprocess"):
                 continue
             if rec and rec.get("force_lookup"):
@@ -202,6 +203,12 @@ class Pipeline:
         loose = root is None
         rec = {"id": aid, "rel": rel, "sig": sig, "status": "error", "notes": [], "loose": loose}
         try:
+            done, why = quality.completeness(files)    # track numbers first: is the whole album here yet?
+            if not done:
+                rec.update(status="waiting", notes=[why], tracks=len(files), mb_state="skipped",
+                           files=[str(f.relative_to(self.cfg.holding_dir)) for f in files])
+                self.store.put(aid, rec)
+                return
             t = tags.read_album(files)
             notes = rec["notes"]
             if t.unreadable:
@@ -341,8 +348,13 @@ class Pipeline:
         existing = artists.list_artists(self.cfg.music_dir, self.cfg.holding_dir)
         artist_dir = artists.resolve_exact(artist_folder, existing) or artists.sanitize(artist_folder)
         dest = self.cfg.music_dir / artist_dir / artists.sanitize(folder_name)
+        replaced = None
         if dest.exists():
-            raise ValueError(f"Destination already exists: {dest.relative_to(self.cfg.music_dir)}")
+            cmp = quality.compare(files, [Path(p) for p in discover_files(dest)] if dest.is_dir() else [])
+            if not cmp["upgrade"]:
+                raise ValueError(f"Destination already exists: {dest.relative_to(self.cfg.music_dir)} "
+                                 f"(yours: {cmp['incoming']}; there: {cmp['existing']} - only a copy with more tracks AND higher quality replaces it)")
+            replaced = True            # the old copy is set aside just before the new one moves in
 
         targets = {}
         if loose:  # multi-disc loose files go into "Disc N" subfolders
@@ -366,6 +378,8 @@ class Pipeline:
                 except Exception as e:
                     log.warning("could not embed cover in %s: %s", f, e)
 
+        if replaced:
+            replaced = self._set_aside(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if loose:
             sources = {f.parent for f in files}
@@ -387,9 +401,32 @@ class Pipeline:
             if preview and cover and cover.exists():
                 cover.unlink()
         rec.update(status="moved", dest=str(dest.relative_to(self.cfg.music_dir)))
+        if replaced:
+            rec["replaced"] = replaced
         self.store.put(aid, rec)
         self.scripts.run("on_filed", dict(rec))
         return rec["dest"]
+
+    def _set_aside(self, dest: Path) -> str:
+        """Move an older copy out of the way (never deleted): <library>/_Replaced/<Artist>/<Album> (<date>)."""
+        spot = self.cfg.music_dir / "_Replaced" / dest.parent.name / f"{dest.name} ({time.strftime('%Y-%m-%d %H%M%S')})"
+        spot.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(dest), str(spot))
+        return str(spot.relative_to(self.cfg.music_dir))
+
+    def check_dest(self, rec: dict, dest: Path) -> dict:
+        """Does filing here clash with an existing folder, and would this album be an upgrade over it?"""
+        if not dest.exists():
+            return {}
+        key = (rec["id"], rec.get("sig"), str(dest), dest.stat().st_mtime_ns)
+        hit = self._dest_cache.get(key)
+        if hit is None:
+            holding = self.cfg.holding_dir
+            files = [holding / f for f in rec["files"]] if rec.get("loose") else [Path(p) for p in discover_files(holding / rec["rel"])]
+            hit = quality.compare([f for f in files if f.exists()], [Path(p) for p in discover_files(dest)] if dest.is_dir() else [])
+            self._dest_cache = {k: v for k, v in self._dest_cache.items() if k[0] != rec["id"]}
+            self._dest_cache[key] = hit
+        return hit
 
     def rerun_scripts(self) -> int:
         """Re-apply user scripts to albums already waiting for review (e.g. after editing genre rules)."""

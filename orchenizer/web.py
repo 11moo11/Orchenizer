@@ -41,10 +41,6 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     def bg(fn, *a):
         threading.Thread(target=fn, args=a, daemon=True).start()
 
-    def counts() -> dict:
-        recs = [r for r in pipe.store.all().values() if r["status"] in ("review", "error")]
-        return {"review": len(recs), "errors": sum(1 for r in recs if is_errored(r))}
-
     @app.context_processor
     def inject():
         s = settings.get()
@@ -57,37 +53,57 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         return "ok"
 
     # ---- review queue -------------------------------------------------------------
-    def is_errored(r: dict) -> bool:
-        """Anything that needs a human look: processing errors, failed lookups, no MusicBrainz match."""
-        return r["status"] == "error" or bool(r.get("mb_failed")) or any(
-            "failed" in n.lower() or "no confident musicbrainz match" in n.lower() for n in r.get("notes", []))
-
-    def describe_dest(artist: str, folder: str, existing: list[str] | None = None) -> dict:
+    def describe_dest(artist: str, folder: str, existing: list[str] | None = None, rec: dict | None = None) -> dict:
         """Where an album would be filed, using the same rules approve() applies."""
         existing = artists.list_artists(cfg.music_dir, cfg.holding_dir) if existing is None else existing
         match = artists.resolve_exact(artist, existing)
         adir, fdir = match or artists.sanitize(artist), artists.sanitize(folder)
         root = cfg.music_dir / adir
-        return {"artist_dir": adir, "exists": bool(match), "album_dir": fdir,
+        info = {"artist_dir": adir, "exists": bool(match), "album_dir": fdir,
                 "albums": sum(1 for p in root.iterdir() if p.is_dir()) if match and root.is_dir() else 0,
-                "path": str(root / fdir), "conflict": (root / fdir).exists()}
+                "path": str(root / fdir), "conflict": (root / fdir).exists(), "upgrade": False}
+        if info["conflict"] and rec:      # something is already there: is this album more music of higher quality?
+            try:
+                info.update(pipe.check_dest(rec, root / fdir))
+            except Exception:
+                pass
+        return info
+
+    def is_errored(r: dict, dest: bool = True) -> bool:
+        """Anything that needs a human look: processing errors, failed lookups, no MusicBrainz match, a folder clash."""
+        if r["status"] == "error" or r.get("mb_failed"):
+            return True
+        if any(k in n.lower() for n in r.get("notes", []) for k in ("failed", "no confident musicbrainz match", "auto-file skipped", "already exists")):
+            return True
+        if dest and r["status"] == "review":
+            d = r.get("dest_info") or describe_dest(r["dest_artist"], r["folder_name"], rec=r)
+            return bool(d["conflict"] and not d["upgrade"])
+        return False
+
+    def counts() -> dict:
+        recs = [r for r in pipe.store.all().values() if r["status"] in ("review", "error")]
+        return {"review": len(recs), "errors": sum(1 for r in recs if is_errored(r)),
+                "waiting": sum(1 for r in pipe.store.all().values() if r["status"] == "waiting")}
 
     @app.get("/api/resolve")
     def api_resolve():
-        return jsonify(describe_dest(request.args.get("artist", ""), request.args.get("folder", "")))
+        rec = pipe.store.get(request.args.get("id", ""))
+        return jsonify(describe_dest(request.args.get("artist", ""), request.args.get("folder", ""), rec=rec))
 
     @app.get("/")
     def index():
         recs = sorted(pipe.store.all().values(), key=lambda r: r["rel"].lower())
         existing = artists.list_artists(cfg.music_dir, cfg.holding_dir)
         for r in recs:
-            r["errored"] = is_errored(r)
             if r["status"] == "review":
-                r["dest_info"] = describe_dest(r["dest_artist"], r["folder_name"], existing)
+                r["dest_info"] = describe_dest(r["dest_artist"], r["folder_name"], existing, r)
+            r["errored"] = is_errored(r)
+            r["err_other"] = is_errored(r, dest=False)      # what stays an error whatever the folder fields say
         return render_template(
             "index.html", page="review",
             review=[r for r in recs if r["status"] == "review"],
             problems=[r for r in recs if r["status"] == "error"],
+            waiting=[r for r in recs if r["status"] == "waiting"],
             moved=[r for r in recs if r["status"] == "moved"][-10:],
             status=pipe.status,
             mb_contact_unset=cfg.mb_contact.strip().lower() in ("", "unset") or "example.com" in cfg.mb_contact.lower(),

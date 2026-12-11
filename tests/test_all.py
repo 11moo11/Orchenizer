@@ -108,11 +108,14 @@ def test_refuses_to_overwrite(env):
     d = cfg.holding_dir / "Pablo Honey"
     d.mkdir(parents=True)
     fake_mp3(d / "01.mp3", "Radiohead", "Pablo Honey")
+    fake_mp3(cfg.music_dir / "Radiohead" / "Pablo Honey" / "01.mp3", "Radiohead", "Pablo Honey")   # already filed, same quality
     pipe.scan()
     r = next(iter(pipe.store.all().values()))
     with pytest.raises(ValueError):
         pipe.approve(r["id"], "Radiohead", "Pablo Honey", "Rock")
     assert (d / "01.mp3").exists()
+    assert app.test_client().get("/api/status").get_json()["counts"]["errors"] == 1      # a folder clash is an error
+    assert 'data-errored="1"' in app.test_client().get("/").data.decode()
 
 
 def test_loose_files(env):
@@ -806,7 +809,7 @@ def test_yolo_new_artist_option_and_conflicts(env):
     c = app.test_client()
     yolo(c, new=False)
     add_album(cfg.holding_dir, "Dummy", artist="Portishead")
-    (cfg.music_dir / "Radiohead" / "OK Computer").mkdir()           # destination already taken
+    fake_mp3(cfg.music_dir / "Radiohead" / "OK Computer" / "01.mp3", "Radiohead", "OK Computer") if (cfg.music_dir / "Radiohead" / "OK Computer").mkdir() is None else None   # destination already taken
     add_album(cfg.holding_dir, "OK Computer")
     pipe.scan()
     recs = {r["rel"]: r for r in pipe.store.all().values()}
@@ -825,3 +828,96 @@ def test_yolo_never_files_tag_only_reads_and_can_be_switched_off(env):
     assert [r["status"] for r in pipe.store.all().values()] == ["review"]
     yolo(c, on=False)
     assert app.test_client().get("/settings/general").data.count(b'value="user" checked') == 1
+
+
+def fake_hq_mp3(path: Path, artist, album, track=0):
+    """A 192 kbps file (the plain fake is 128 kbps)."""
+    path.write_bytes((b"\xff\xfb\xb0\x00" + b"\x00" * 622) * 20)
+    t = mutagen.File(path, easy=True)
+    t.add_tags()
+    t.update(artist=artist, albumartist=artist, album=album, genre="Rock", title=path.stem)
+    if track:
+        t["tracknumber"] = str(track)
+    t.save()
+
+
+def numbered(path: Path, artist, album, track, hq=False):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    (fake_hq_mp3 if hq else fake_mp3)(path, artist, album, *([track] if hq else []))
+    if not hq:
+        t = mutagen.File(path, easy=True)
+        t["tracknumber"] = str(track)
+        t.save()
+
+
+def test_incomplete_albums_wait_for_their_last_track(env):
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "Dummy"
+    d.mkdir(parents=True)
+    for n in (1, 2, 4):                                              # the last track is 4 but only three files have arrived
+        numbered(d / f"{n:02d}.mp3", "Portishead", "Dummy", n)
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert r["status"] == "waiting" and "3 of 4" in r["notes"][0] and "missing 3" in r["notes"][0]
+    with pytest.raises(ValueError):
+        pipe.approve(r["id"], "Portishead", "Dummy", "Rock")          # cannot be filed
+    assert r["mb_state"] == "skipped"                                 # and was never sent to MusicBrainz
+    page = app.test_client().get("/").data.decode()
+    assert "Waiting for the rest of the album" in page
+    numbered(d / "03.mp3", "Portishead", "Dummy", 3)                  # the missing track finishes downloading
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert r["status"] == "review" and r["tracks"] == 4
+
+
+def test_multi_disc_completeness_is_per_disc(env):
+    cfg, app, pipe = env
+    for disc, count in (("CD1", 2), ("CD2", 3)):
+        (cfg.holding_dir / "Set" / disc).mkdir(parents=True)
+        for n in range(1, count + 1):
+            numbered(cfg.holding_dir / "Set" / disc / f"{n:02d}.mp3", "Portishead", "Set", n)
+    pipe.scan()
+    assert next(iter(pipe.store.all().values()))["status"] == "review"      # each disc is complete on its own
+    (cfg.holding_dir / "Set" / "CD2" / "03.mp3").unlink()
+    pipe.scan()
+    assert next(iter(pipe.store.all().values()))["status"] == "review"      # CD2 is now 2 files but its last track is... 2: still complete
+    (cfg.holding_dir / "Set" / "CD2" / "02.mp3").unlink()
+    numbered(cfg.holding_dir / "Set" / "CD2" / "05.mp3", "Portishead", "Set", 5)
+    pipe.scan()
+    assert next(iter(pipe.store.all().values()))["status"] == "waiting"
+
+
+def test_a_bigger_better_copy_replaces_the_one_in_the_library(env):
+    cfg, app, pipe = env
+    old = cfg.music_dir / "Radiohead" / "Pablo Honey"
+    for n in (1, 2):
+        numbered(old / f"{n:02d}.mp3", "Radiohead", "Pablo Honey", n)            # 2 tracks at 128 kbps
+    d = cfg.holding_dir / "Pablo Honey"
+    for n in (1, 2, 3):
+        numbered(d / f"{n:02d}.mp3", "Radiohead", "Pablo Honey", n, hq=True)      # 3 tracks at 192 kbps
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    info = app.test_client().get(f"/api/resolve?artist=Radiohead&folder=Pablo+Honey&id={r['id']}").get_json()
+    assert info["conflict"] and info["upgrade"]
+    assert 'data-errored="0"' in app.test_client().get("/").data.decode()          # not an error: it is an upgrade
+    pipe.approve(r["id"], "Radiohead", "Pablo Honey", "Rock")
+    assert len(list(old.glob("*.mp3"))) == 3
+    kept = list((cfg.music_dir / "_Replaced" / "Radiohead").iterdir())              # the old copy was set aside, not deleted
+    assert len(kept) == 1 and len(list(kept[0].glob("*.mp3"))) == 2
+    assert pipe.store.get(r["id"])["replaced"].startswith("_Replaced")
+
+
+def test_more_tracks_alone_or_better_quality_alone_is_not_enough(env):
+    cfg, app, pipe = env
+    old = cfg.music_dir / "Radiohead" / "Pablo Honey"
+    for n in (1, 2):
+        numbered(old / f"{n:02d}.mp3", "Radiohead", "Pablo Honey", n, hq=True)    # existing: 2 tracks, 192 kbps
+    d = cfg.holding_dir / "Pablo Honey"
+    for n in (1, 2, 3):
+        numbered(d / f"{n:02d}.mp3", "Radiohead", "Pablo Honey", n)                # incoming: 3 tracks but only 128 kbps
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    with pytest.raises(ValueError, match="more tracks AND higher quality"):
+        pipe.approve(r["id"], "Radiohead", "Pablo Honey", "Rock")
+    assert len(list(old.glob("*.mp3"))) == 2 and not (cfg.music_dir / "_Replaced").exists()
+    assert pipe.store.get(r["id"])["status"] == "review"

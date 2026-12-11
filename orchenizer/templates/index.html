@@ -32,7 +32,7 @@
 <h2 id="h2review">Ready for review</h2>
 <div class="cards" id="secReview">
 {% for r in review %}
-<div class="card pick {{ 'bad' if r.errored }}" data-status="review" data-errored="{{ 1 if r.errored else 0 }}">
+<div class="card pick {{ 'bad' if r.errored }}" data-status="review" data-id="{{ r.id }}" data-errored="{{ 1 if r.errored else 0 }}" data-other="{{ 1 if r.err_other else 0 }}">
  <input type="checkbox" class="chk" name="sel" value="{{ r.id }}" aria-label="Select {{ r.rel }}">
  <div class="jacket">{% if r.cover or r.cover_state == 'embedded' %}<img class="art" src="/album/{{ r.id }}/cover" alt="cover"
    onerror="this.outerHTML='<div class=&quot;art&quot;>cover unreadable</div>'">{% else %}<div class="art">no cover</div>{% endif %}</div>
@@ -64,6 +64,15 @@
 {% else %}<div class="empty" id="emptyCrate"><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>The crate&rsquo;s empty. Drop some albums in the Green Room and they&rsquo;ll show up here.</span></div>{% endfor %}
 </div>
 
+{% if waiting %}<h2 id="h2waiting">Waiting for tracks</h2>
+<div class="cards" id="secWaiting">
+{% for r in waiting %}
+<div class="card pick" data-status="waiting" data-errored="0">
+ <input type="checkbox" class="chk" name="sel" value="{{ r.id }}" aria-label="Select {{ r.rel }}">
+ <div class="body"><b>{{ r.rel }}</b> <span class="tag new">waiting</span>
+  {% for n in r.notes %}<div class="muted">{{ n }}</div>{% endfor %}</div>
+</div>{% endfor %}</div>{% endif %}
+
 {% if problems %}<h2 id="h2problems">Needs attention</h2>
 <div class="cards" id="secProblems">
 {% for r in problems %}
@@ -75,7 +84,7 @@
 <div class="empty" id="nomatch" hidden><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>Nothing in the crate matches this filter. Turn the knob to see the rest.</span></div>
 </form>
 
-{% if moved %}<h2>Recently filed</h2>{% for r in moved %}<div class="muted">✓ {{ r.rel }} → {{ r.dest }}{% if r.auto %} <span class="tag">auto</span>{% endif %}</div>{% endfor %}{% endif %}
+{% if moved %}<h2>Recently filed</h2>{% for r in moved %}<div class="muted">✓ {{ r.rel }} → {{ r.dest }}{% if r.auto %} <span class="tag">auto</span>{% endif %}{% if r.replaced %} <span class="muted">(replaced an older copy; kept in {{ r.replaced }})</span>{% endif %}</div>{% endfor %}{% endif %}
 
 <script>
 (function () {
@@ -132,7 +141,13 @@
       if (untouched && near) st.append(' Closest existing: \u201C' + near[0] + '\u201D (' + near[1] + '%).');
     }
     q(card, '.dest-path').textContent = info.path;
-    q(card, '.dest-warn').textContent = info.conflict ? '\u26A0 That album folder already exists there \u2014 filing will fail unless you rename it.' : '';
+    const w = q(card, '.dest-warn'); w.classList.toggle('upgrade', !!(info.conflict && info.upgrade));
+    if (!info.conflict) w.textContent = '';
+    else if (info.upgrade) w.textContent = '\u21BB This replaces the copy already in your library \u2014 more tracks and higher quality (' + info.incoming + ' vs ' + info.existing + '). The old copy is kept in _Replaced.';
+    else w.textContent = '\u26A0 That album folder already exists there' + (info.existing ? ' (' + info.existing + '; this one is ' + info.incoming + ')' : '') + ' \u2014 filing will fail unless you rename it.';
+    const bad = card.dataset.other === '1' || (info.conflict && !info.upgrade);   // a clash is an error, an upgrade is not
+    card.dataset.errored = bad ? '1' : '0'; card.classList.toggle('bad', bad);
+    if (card.__refresh) card.__refresh();
   }
   cards.forEach(card => {
     const d = q(card, '.dest'); if (!d) return;
@@ -142,7 +157,7 @@
     const update = () => { clearTimeout(t); t = setTimeout(async () => {
       const my = ++seq;
       try {
-        const info = await (await fetch('/api/resolve?artist=' + encodeURIComponent(a.value) + '&folder=' + encodeURIComponent(f.value))).json();
+        const info = await (await fetch('/api/resolve?id=' + encodeURIComponent(card.dataset.id) + '&artist=' + encodeURIComponent(a.value) + '&folder=' + encodeURIComponent(f.value))).json();
         if (my === seq) renderDest(card, info, a.value === JSON.parse(d.dataset.initial));
       } catch (e) {}
     }, 250); };
@@ -156,11 +171,11 @@
     let vis = 0;
     cards.forEach((c, i) => {
       const bad = c.dataset.errored === '1';
-      const ok = mode === 0 || (mode === 1 && !bad) || (mode === 2 && bad);
+      const ok = mode === 0 || (mode === 1 && !bad && c.dataset.status === 'review') || (mode === 2 && bad);
       c.classList.toggle('hide', !ok);
       if (ok) vis++; else boxes[i].checked = false;      // a hidden album is never filed by accident
     });
-    [['secReview', 'h2review'], ['secProblems', 'h2problems']].forEach(([s, h]) => {
+    [['secReview', 'h2review'], ['secProblems', 'h2problems'], ['secWaiting', 'h2waiting']].forEach(([s, h]) => {
       const sec = document.getElementById(s), head = document.getElementById(h);
       if (!sec || !head) return;
       const any = sec.querySelector('.card:not(.hide)');

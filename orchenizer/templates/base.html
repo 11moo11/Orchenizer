@@ -52,6 +52,7 @@
    <div class="reads">
     <div class="rd"><span>REVIEW</span><b id="rdReview">{{ '%03d'|format(counts.review) }}</b></div>
     <div class="rd"><span>ERRORS</span><b id="rdErr" class="{{ 'hot' if counts.errors }}">{{ '%03d'|format(counts.errors) }}</b></div>
+    <div class="rd"><span>WAITING</span><b id="rdWait" class="{{ 'hot' if False }}">{{ '%03d'|format(counts.waiting) }}</b></div>
     <div class="rd"><span>JOB</span><div class="vu" id="vu"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
    </div>
    </div>
@@ -174,7 +175,7 @@
       if (seen === null) seen = s.last.id;
       document.body.classList.toggle('busy', !!s.job);
       const pad = n => String(n).padStart(3, '0'), $ = id => document.getElementById(id);
-      if ($('rdReview')) { $('rdReview').textContent = pad(s.counts.review); $('rdErr').textContent = pad(s.counts.errors); $('rdErr').classList.toggle('hot', s.counts.errors > 0); }
+      if ($('rdReview')) { $('rdReview').textContent = pad(s.counts.review); $('rdErr').textContent = pad(s.counts.errors); $('rdErr').classList.toggle('hot', s.counts.errors > 0); if ($('rdWait')) $('rdWait').textContent = pad(s.counts.waiting); }
       const segs = document.querySelectorAll('#vu i'), lit = s.job ? Math.max(1, Math.round(10 * s.job.done / s.job.total)) : 0;
       segs.forEach((e, i) => e.classList.toggle('on', i < lit));
       if (s.job) {

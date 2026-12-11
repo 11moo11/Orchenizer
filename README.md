@@ -91,3 +91,8 @@ Genre rules are edited on the Settings page (stored in `/config/genres.yml`).
 ## YOLO mode
 
 Settings → General → Approval switches from *User approved* (the default: albums wait on the Review screen) to *YOLO*. In YOLO mode an album that has been looked up on MusicBrainz at or above a confidence you choose (default 95%), has no warnings and whose destination doesn't already exist is filed into its artist folder automatically. Everything else stays in review with the reason shown on its card. Filing writes tags and moves files with no undo.
+
+## Incomplete albums and duplicates
+
+- An album is only processed once it looks complete: Orchenizer reads the track numbers first and each disc must hold as many files as its last track number (so a Soulseek download that is still arriving waits under *Waiting for tracks* and is picked up automatically when the missing files land). Files with no track numbers at all can't be judged and are let through.
+- If the destination folder already exists the album is an error, unless it holds **more tracks and higher quality** (lossless beats lossy; lossy must beat the old bitrate by 16 kbps). Then it replaces the old copy, which is moved to `_Replaced/` in your library rather than deleted.
