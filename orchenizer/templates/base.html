@@ -47,12 +47,15 @@
  </div>
  <div class="cell lcdcell">
   <div class="lcd">
+   <div class="lcdmain">
    <div class="wm">ORCHENIZER</div>
    <div class="reads">
     <div class="rd"><span>REVIEW</span><b id="rdReview">{{ '%03d'|format(counts.review) }}</b></div>
     <div class="rd"><span>ERRORS</span><b id="rdErr" class="{{ 'hot' if counts.errors }}">{{ '%03d'|format(counts.errors) }}</b></div>
     <div class="rd"><span>JOB</span><div class="vu" id="vu"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
    </div>
+   </div>
+   <div class="msgs" id="lcdMsgs" aria-live="polite" aria-label="Messages"><div class="idle"><span>STANDING BY</span><i class="cur"></i></div></div>
   </div>
   <div class="sub"><span>Music sorting unit</span><span class="mdl">OR-1</span><span class="bands"><i></i><i></i><i></i></span></div>
  </div>
@@ -84,8 +87,39 @@
     t.life.style.animation = 'life ' + ms + 'ms linear forwards';
     t.started = Date.now(); t.timer = setTimeout(() => dismiss(t), ms);
   }
+  // ---- messages on the faceplate's LCD (used while the faceplate is on screen) -----------------
+  const box = document.getElementById('lcdMsgs'), lcdLive = {};
+  const GLYPH = {success: '\u2713', error: '!', warn: '\u25B2', info: 'i', progress: '\u25B6'};
+  const lcdVisible = () => { if (!box) return false; const r = box.getBoundingClientRect(); return r.bottom > 8 && r.top < innerHeight - 8; };
+  function lcdDrop(id) { const m = lcdLive[id]; if (m) { clearTimeout(m.timer); m.el.remove(); delete lcdLive[id]; idle(); } }
+  function idle() { box.classList.toggle('empty', !box.querySelector('.m')); }
+  let anon = 0;
+  function lcdPut(o) {
+    const kind = o.kind || 'info', id = o.id || ('m' + (++anon));
+    let m = lcdLive[id];
+    if (!m) {
+      const el = document.createElement('div');
+      el.innerHTML = '<span class="g"></span><span class="tm"></span><span class="tt"></span><span class="tx"></span><span class="ac"></span><span class="pb"><i></i></span>';
+      m = {el}; lcdLive[id] = m;
+      el.onclick = e => { if (!e.target.closest('button')) lcdDrop(id); };
+      box.prepend(el);
+      const all = [...box.querySelectorAll('.m')]; while (all.length > 4) { const x = all.pop(); const k = Object.keys(lcdLive).find(k => lcdLive[k].el === x); k ? lcdDrop(k) : x.remove(); }
+      const d = new Date(); el.querySelector('.tm').textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    }
+    m.el.className = 'm k-' + kind; m.el.title = 'Click to dismiss';
+    m.el.querySelector('.g').textContent = GLYPH[kind] || 'i';
+    m.el.querySelector('.tt').textContent = o.title || o.text || ''; m.el.querySelector('.tx').textContent = o.title ? (o.text || '') : '';
+    const pb = m.el.querySelector('.pb'); pb.style.display = o.progress == null ? 'none' : ''; if (o.progress != null) pb.firstChild.style.width = Math.max(4, Math.min(100, o.progress * 100)) + '%';
+    const ac = m.el.querySelector('.ac'); ac.textContent = '';
+    if (o.action) { const b = document.createElement('button'); b.type = 'button'; b.textContent = o.action.label; b.onclick = () => { o.action.run(); lcdDrop(id); }; ac.append(b); }
+    clearTimeout(m.timer); const ms = o.ms !== undefined ? o.ms : MS[kind];
+    if (ms) m.timer = setTimeout(() => lcdDrop(id), Math.max(ms, 6000));
+    idle(); return m;
+  }
   window.toast = function (o) {
     const kind = o.kind || 'info';
+    if (box && lcdVisible()) { if (o.id && live[o.id]) dismiss(live[o.id]); return lcdPut(o); }
+    if (box && o.id && lcdLive[o.id]) lcdDrop(o.id);
     let t = o.id && live[o.id];
     if (!t) {
       const el = document.createElement('div'); el.className = 'toast';
@@ -111,7 +145,7 @@
     arm(t, o.ms !== undefined ? o.ms : MS[kind]);
     return t;
   };
-  window.toast.dismiss = id => dismiss(live[id]);
+  window.toast.dismiss = id => { dismiss(live[id]); if (box) lcdDrop(id); };
 
   const KIND = {success: 'success', error: 'error', warn: 'warn', warning: 'warn', info: 'info', message: 'info'};
   (window.__flashes || []).forEach(([cat, msg]) => toast({kind: KIND[cat] || 'info', text: msg}));

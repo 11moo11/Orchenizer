@@ -83,6 +83,8 @@ body.busy .knob .needle { animation: wob 1.1s ease-in-out infinite alternate; }
   box-shadow: inset 0 3px 8px rgba(0,0,0,.8), 0 1px 0 rgba(255,255,255,.5); overflow: hidden; }
 .lcd::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px); }
 .lcd::after { content: ""; position: absolute; inset: 0 0 55% 0; pointer-events: none; background: linear-gradient(180deg, rgba(255,255,255,.09), transparent); }
+.lcd { display: flex; gap: 1.2rem; align-items: stretch; }
+.lcdmain { flex: none; min-width: 0; }
 .lcd .wm { font: 700 34px/1 'Doto', var(--mono); letter-spacing: .06em; text-shadow: 0 0 9px color-mix(in srgb, var(--lcdfg) 60%, transparent); white-space: nowrap; overflow: hidden; }
 .reads { display: flex; gap: 1.6rem; align-items: flex-end; margin-top: .5rem; flex-wrap: wrap; }
 .rd { display: flex; flex-direction: column; gap: 2px; }
@@ -247,7 +249,7 @@ details summary { cursor: pointer; font: 800 1.05rem var(--serif); }
 .viewdeck { display: flex; gap: .9rem; align-items: stretch; padding-bottom: .9rem; padding-left: 1rem; padding-right: 1rem; }
 .viewdeck .col { display: flex; flex-direction: column; justify-content: flex-end; }
 .viewdeck .col:first-child { width: 179px; flex: none; }   /* so the seam lines up with the header's first divider */
-.viewdeck .col.grow { flex: 0 1 300px; }
+.viewdeck .col.grow { flex: 1 1 0; min-width: 0; margin-right: .6rem; }
 .vsep { width: 2px; align-self: stretch; background: #1b1914; box-shadow: 1px 0 0 rgba(255,255,255,.4); margin: 0 .2rem; }
 .viewdeck .vlcd { margin-left: auto; align-self: flex-end; }
 .vlcd { background: var(--lcdbg); color: var(--lcdfg); border: 2px solid #0a0a08; border-radius: 5px; padding: .3rem .6rem; min-width: 6.6rem; display: grid; gap: 1px;
@@ -304,3 +306,30 @@ details summary { cursor: pointer; font: 800 1.05rem var(--serif); }
 .v-tiles .card.sel::after { right: 6px; top: -11px; }
 @media (max-width: 640px) { .v-grid .cards { grid-template-columns: 1fr; } .plate { flex-wrap: wrap; } }
 .empty[hidden] { display: none; }
+
+/* ---- LCD message log (notifications while the faceplate is on screen) ---- */
+.msgs { position: relative; z-index: 1; flex: 1; min-width: 220px; border-left: 1.5px dotted color-mix(in srgb, var(--lcdfg) 40%, transparent); padding-left: 1rem;
+  display: flex; flex-direction: column; justify-content: center; gap: 5px; font: 500 12px/1.25 'DM Mono', var(--mono); overflow: hidden; }
+.msgs.empty .idle { display: flex; } .msgs .idle { display: none; align-items: center; gap: .4rem; letter-spacing: .2em; font-size: 10px; opacity: .45; }
+.msgs .cur { width: 7px; height: 12px; background: var(--lcdfg); animation: blink 1.1s steps(2) infinite; }
+.msgs .m { display: grid; grid-template-columns: auto auto 1fr auto; column-gap: .55rem; align-items: baseline; cursor: pointer; animation: lcdin .25s ease-out; }
+.msgs .m:nth-of-type(n+3) { opacity: .6; } .msgs .m:nth-of-type(n+4) { opacity: .4; }
+.msgs .g { width: 1.1em; text-align: center; font-weight: 700; } .msgs .tm { opacity: .5; font-size: 10px; }
+.msgs .tt { text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 7px color-mix(in srgb, var(--lcdfg) 50%, transparent); }
+.msgs .tx { grid-column: 3 / -1; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.msgs .tx:empty { display: none; }
+.msgs .ac { grid-column: 4; grid-row: 1; } .msgs .ac:empty { display: none; }
+.msgs .ac button { all: unset; cursor: pointer; border: 1px solid currentColor; padding: 1px 6px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+.msgs .ac button:hover { background: var(--lcdfg); color: var(--lcdbg); }
+.msgs .pb { grid-column: 3 / -1; height: 4px; background: color-mix(in srgb, var(--lcdfg) 20%, transparent); }
+.msgs .pb i { display: block; height: 100%; background: var(--lcdfg); box-shadow: 0 0 6px var(--lcdfg); transition: width .4s; }
+.msgs .k-error { color: #ff6b57; } .msgs .k-warn { color: #ffd24a; } .msgs .k-success { color: #b6e02a; }
+@keyframes lcdin { from { opacity: 0; transform: translateY(-4px); } }
+@media (max-width: 760px) { .lcd { flex-wrap: wrap; } .msgs { border-left: 0; padding-left: 0; border-top: 1.5px dotted color-mix(in srgb, var(--lcdfg) 40%, transparent); padding-top: .5rem; } .viewdeck, .toolbar { flex-wrap: wrap; } }
+@media (max-width: 900px) {
+  .plate { flex-wrap: wrap; }
+  .plate .knobcell { width: auto; flex: 0 0 212px; }
+  .plate .keys { flex: 1; min-width: 260px; }
+  .plate .lcdcell { order: 3; flex: 1 0 100%; border-left: 0 !important; border-top: 2px solid #1b1914; box-shadow: none !important; padding-top: 1rem; }
+  .viewdeck .col:first-child { width: auto; }
+}
