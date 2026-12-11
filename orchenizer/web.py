@@ -56,11 +56,28 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         return r["status"] == "error" or bool(r.get("mb_failed")) or any(
             "failed" in n.lower() or "no confident musicbrainz match" in n.lower() for n in r.get("notes", []))
 
+    def describe_dest(artist: str, folder: str, existing: list[str] | None = None) -> dict:
+        """Where an album would be filed, using the same rules approve() applies."""
+        existing = artists.list_artists(cfg.music_dir, cfg.holding_dir) if existing is None else existing
+        match = artists.resolve_exact(artist, existing)
+        adir, fdir = match or artists.sanitize(artist), artists.sanitize(folder)
+        root = cfg.music_dir / adir
+        return {"artist_dir": adir, "exists": bool(match), "album_dir": fdir,
+                "albums": sum(1 for p in root.iterdir() if p.is_dir()) if match and root.is_dir() else 0,
+                "path": str(root / fdir), "conflict": (root / fdir).exists()}
+
+    @app.get("/api/resolve")
+    def api_resolve():
+        return jsonify(describe_dest(request.args.get("artist", ""), request.args.get("folder", "")))
+
     @app.get("/")
     def index():
         recs = sorted(pipe.store.all().values(), key=lambda r: r["rel"].lower())
+        existing = artists.list_artists(cfg.music_dir, cfg.holding_dir)
         for r in recs:
             r["errored"] = is_errored(r)
+            if r["status"] == "review":
+                r["dest_info"] = describe_dest(r["dest_artist"], r["folder_name"], existing)
         return render_template(
             "index.html", page="review",
             review=[r for r in recs if r["status"] == "review"],

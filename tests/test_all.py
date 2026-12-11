@@ -573,3 +573,25 @@ def test_default_folder_name(tmp_path, monkeypatch):
     assert Config.from_env().holding_dir == tmp_path / "_Green Room"          # once renamed, the new one wins
     monkeypatch.setenv("HOLDING_NAME", "_Holding")
     assert Config.from_env().holding_dir == tmp_path / "_Holding"             # explicit env always wins
+
+
+def test_destination_preview(env):
+    cfg, app, pipe = env
+    (cfg.music_dir / "Radiohead" / "The Bends").mkdir(parents=True)
+    c = app.test_client()
+    r = c.get("/api/resolve?artist=Radiohead&folder=OK Computer").get_json()
+    assert r["exists"] and r["artist_dir"] == "Radiohead" and r["albums"] == 2 and not r["conflict"]
+    assert r["path"] == str(cfg.music_dir / "Radiohead" / "OK Computer")
+    r = c.get("/api/resolve?artist=radiohead&folder=The Bends").get_json()          # case-insensitive, same rules as filing
+    assert r["artist_dir"] == "Radiohead" and r["conflict"]
+    r = c.get("/api/resolve?artist=Portishead&folder=Dummy").get_json()
+    assert not r["exists"] and r["albums"] == 0
+    assert c.get("/api/resolve?artist=../..&folder=..").get_json()["path"].startswith(str(cfg.music_dir))
+
+    d = cfg.holding_dir / "Album"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohed", "Album")
+    pipe.scan()
+    page = c.get("/").data.decode()
+    assert "Filing to" in page and "Identified on MusicBrainz as" in page and "Embedded in the audio files" not in page
+    assert "Downloaded from the Cover Art Archive" in page and "% match</span>" not in page

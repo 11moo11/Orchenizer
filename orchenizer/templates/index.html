@@ -11,6 +11,7 @@
  .card.sel::after{content:"\2713  Selected";position:absolute;top:-11px;right:14px;background:var(--go);color:#fff;font-size:12px;font-weight:600;padding:1px 10px;border-radius:9px}
  .card.bad:not(.sel){border-color:var(--warn)}
  .card .body{flex:1;min-width:0}
+ .card .grid>label,.card .grid>b,.card .grid>span:not(:empty),.card .grid>.dest{padding-top:.4rem}.dest-path{word-break:break-all}.dest-status .tag{margin-right:.35rem;color:var(--fg)}
 </style>
 
 <div class="room"><form method="post" action="/scan"><button title="Look for new albums in the Green Room right now">Rescan Green Room</button></form></div>
@@ -33,17 +34,22 @@
  <input type="checkbox" class="chk" name="sel" value="{{ r.id }}" aria-label="Select {{ r.rel }}">
  {% if r.cover or r.cover_state == 'embedded' %}<img class="art" src="/album/{{ r.id }}/cover" alt="cover"
    onerror="this.outerHTML='<div class=&quot;art&quot;>cover unreadable</div>'">{% else %}<div class="art">no cover</div>{% endif %}
- <div class="body"><div class="row" style="display:grid;grid-template-columns:90px 1fr;gap:.35rem .6rem;align-items:center">
+ <div class="body"><div class="grid" style="display:grid;grid-template-columns:90px 1fr;gap:.45rem .6rem;align-items:start">
   <b>Source</b><span>{{ r.rel }} <span class="muted">· {{ r.tracks }} tracks{% if r.year %} · {{ r.year }}{% endif %}</span></span>
   <label>Artist</label>
   <div><input type="text" name="artist_{{ r.id }}" value="{{ r.dest_artist }}" list="artists">
-   {% if r.dest_is_new %}<span class="tag new">new folder{% if r.candidates %} · closest: {{ r.candidates[0][0] }} {{ r.candidates[0][1] }}%{% endif %}</span>
-   {% else %}<span class="tag match">existing folder · {{ r.match_score }}% match</span>{% endif %}</div>
-  <label>Album</label><input type="text" name="folder_{{ r.id }}" value="{{ r.folder_name }}">
+   <div class="dest-status muted"></div></div>
+  <label>Album</label>
+  <div><input type="text" name="folder_{{ r.id }}" value="{{ r.folder_name }}">
+   {% if r.mb %}<div class="muted">Identified on MusicBrainz as <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">&ldquo;{{ r.mb.title }}&rdquo; &#8599;</a> ({{ r.mb.score }}% match)</div>{% endif %}</div>
   <label>Genre</label>
   <div><input type="text" name="genres_{{ r.id }}" value="{{ r.genres|join('; ') }}">
    <span class="muted">was: {{ r.old_genres|join(', ') or '—' }} · MusicBrainz: {{ r.raw_genres[:4]|join(', ') or '—' }}</span></div>
-  <b>Cover</b><span>{{ r.cover_state or 'none' }}{% if r.mb %} · <a href="https://musicbrainz.org/release/{{ r.mb.id }}" target="_blank" rel="noopener">MusicBrainz match ({{ r.mb.score }})</a>{% endif %}</span>
+  <b>Cover</b><span>{{ {'existing file': 'Image file already in the folder', 'embedded': 'Embedded in the audio files', 'downloaded': 'Downloaded from the Cover Art Archive'}.get(r.cover_state, 'None found') }}</span>
+  <b>Filing to</b>
+  <div class="dest" data-info='{{ r.dest_info|tojson }}' data-tag='{{ r.artist|tojson }}' data-initial='{{ r.dest_artist|tojson }}'
+   data-score="{{ r.match_score }}" data-closest='{{ (r.candidates[0] if r.candidates else None)|tojson }}'>
+   <code class="dest-path"></code> <span class="dest-warn note"></span></div>
   {% for n in r.notes %}<span></span><span class="note">⚠ {{ n }}</span>{% endfor %}
  </div></div>
 </div>
@@ -95,6 +101,39 @@
   });
   form.addEventListener('keydown', e => {  // Enter in a text box must never file the selection
     if (e.key === 'Enter' && e.target.matches('input[type=text]')) e.preventDefault();
+  });
+  // ---- "where will this be filed?" lines, kept in step with the edited fields -------------
+  const q = (c, sel) => c.querySelector(sel);
+  function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+  function renderDest(card, info, untouched) {
+    const d = q(card, '.dest'), st = q(card, '.dest-status'), tag = JSON.parse(d.dataset.tag);
+    st.replaceChildren();
+    if (info.exists) {
+      st.append(el('span', 'Existing folder', 'tag match'),
+        'Your library already has \u201C' + info.artist_dir + '\u201D' + (info.albums ? ' with ' + info.albums + ' album' + (info.albums === 1 ? '' : 's') : '') + '.');
+      if (untouched && tag && tag.toLowerCase() !== info.artist_dir.toLowerCase())
+        st.append(' Matched from the tag \u201C' + tag + '\u201D (' + d.dataset.score + '% similar).');
+    } else {
+      st.append(el('span', 'New folder', 'tag new'), '\u201C' + info.artist_dir + '\u201D isn\u2019t in your library yet, so it will be created.');
+      const near = JSON.parse(d.dataset.closest);
+      if (untouched && near) st.append(' Closest existing: \u201C' + near[0] + '\u201D (' + near[1] + '%).');
+    }
+    q(card, '.dest-path').textContent = info.path;
+    q(card, '.dest-warn').textContent = info.conflict ? '\u26A0 That album folder already exists there \u2014 filing will fail unless you rename it.' : '';
+  }
+  cards.forEach(card => {
+    const d = q(card, '.dest'); if (!d) return;
+    const a = card.querySelector('input[name^=artist_]'), f = card.querySelector('input[name^=folder_]');
+    renderDest(card, JSON.parse(d.dataset.info), true);
+    let t, seq = 0;
+    const update = () => { clearTimeout(t); t = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const info = await (await fetch('/api/resolve?artist=' + encodeURIComponent(a.value) + '&folder=' + encodeURIComponent(f.value))).json();
+        if (my === seq) renderDest(card, info, a.value === JSON.parse(d.dataset.initial));
+      } catch (e) {}
+    }, 250); };
+    a.addEventListener('input', update); f.addEventListener('input', update);
   });
   refresh();
 })();
