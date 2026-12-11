@@ -1,4 +1,5 @@
 """Minimal MusicBrainz + Cover Art Archive client (rate limited to 1 req/s)."""
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -40,15 +41,23 @@ class MusicBrainz:
                 self._last = time.monotonic()
 
     def _json(self, path: str, **params) -> dict:
-        for attempt in range(4):  # MusicBrainz answers 503 when busy; back off and retry
+        for attempt in range(5):  # 503 = busy or throttling us: honour Retry-After, else back off
             r = self._get(f"{MB}/{path}", params={"fmt": "json", **params})
-            if r.status_code not in (502, 503):
+            if r.status_code not in (429, 502, 503):
                 break
-            time.sleep(2 ** attempt * 2)
+            wait = r.headers.get("Retry-After", "")
+            time.sleep(min(int(wait), 60) if wait.isdigit() else 3 * 2 ** attempt)
         r.raise_for_status()
         return r.json()
 
     def find_release(self, artist: str, album: str, tracks: int = 0) -> MBRelease | None:
+        found = self._find(artist, album, tracks)
+        cleaned = clean_title(album)
+        if not found and cleaned != album:  # "Title (Remastered)" -> "Title"
+            found = self._find(artist, cleaned, tracks)
+        return found
+
+    def _find(self, artist: str, album: str, tracks: int = 0) -> MBRelease | None:
         q = f'release:"{_esc(album)}"'
         if artist and artist != "Various Artists":
             q += f' AND artist:"{_esc(artist)}"'
@@ -112,3 +121,16 @@ class MusicBrainz:
 
 def _esc(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+_EDITION = re.compile(r"\s*[\(\[][^)\]]*(remaster|deluxe|edition|expanded|anniversary|bonus|reissue|version)[^)\]]*[\)\]]\s*$", re.I)
+
+
+def clean_title(title: str) -> str:
+    """Drop trailing edition tags that MusicBrainz release titles usually don't carry."""
+    out = title
+    while True:
+        new = _EDITION.sub("", out).strip()
+        if new == out or not new:
+            return out
+        out = new

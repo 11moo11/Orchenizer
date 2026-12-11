@@ -18,6 +18,7 @@ log = logging.getLogger("orchenizer")
 DISC_RE = re.compile(r"^(cd|disc|disk)\s*\d+$", re.I)
 COVER_NAMES = ("cover", "folder", "front", "albumart")
 IMG_EXT = (".jpg", ".jpeg", ".png")
+RETRY_AFTER = 600  # seconds before an album whose MusicBrainz lookup failed is tried again
 
 
 DISC_SUFFIX_RE = re.compile(r"\s*[\(\[]?\s*(cd|disc|disk)\s*\d+\s*[\)\]]?\s*$", re.I)
@@ -103,11 +104,20 @@ class Pipeline:
                     newest = max(newest, st.st_mtime)
         return h.hexdigest(), newest
 
+    @staticmethod
+    def _due(rec: dict) -> bool:
+        return bool(rec.get("mb_failed")) and time.time() - rec["mb_failed"] > RETRY_AFTER
+
+    def _retry_due(self) -> bool:
+        return any(self._due(r) for r in self.store.all().values() if r["status"] == "review")
+
     def check(self, force: bool = False) -> bool:
         """Run a full scan only if something changed and has stopped changing."""
         if not self.cfg.holding_dir.is_dir():
             self.cfg.holding_dir.mkdir(parents=True, exist_ok=True)
         fp, newest = self.fingerprint()
+        if not force and self._retry_due():
+            force = True
         if not force:
             if fp == self.last_fp:
                 return False
@@ -132,7 +142,8 @@ class Pipeline:
             for g in groups:
                 aid, sig = album_id(g.rel), signature(g.files)
                 rec = self.store.get(aid)
-                if rec and rec.get("sig") == sig and rec["status"] in ("review", "skipped", "error"):
+                if rec and rec.get("sig") == sig and rec["status"] in ("review", "skipped", "error") \
+                        and not self._due(rec):
                     continue
                 self.status = f"processing {g.rel}"
                 self._process(aid, g, sig)
@@ -169,7 +180,9 @@ class Pipeline:
                 else:
                     notes.append("No confident MusicBrainz match")
             except Exception as e:
-                notes.append(f"MusicBrainz lookup failed: {e}")
+                rec["mb_failed"] = time.time()
+                notes.append(f"MusicBrainz lookup failed ({e}). Will retry automatically in "
+                             f"{RETRY_AFTER // 60} minutes - or press Reprocess.")
 
             # Where cover art lives: inside the album folder, or - for loose files - next to
             # them only if they are alone there; downloads for loose albums go to the config dir.
@@ -180,7 +193,7 @@ class Pipeline:
             cover_state = "existing file" if cover else None
             if not cover and any(tags.has_embedded_cover(f) for f in files):
                 cover_state = "embedded"
-            if not cover_state and mb_rel:
+            if not cover_state and mb_rel and not rec.get("mb_failed"):
                 got = self.mb.cover(mb_rel)
                 if got:
                     data, mime = got

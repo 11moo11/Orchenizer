@@ -51,6 +51,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             problems=[r for r in recs if r["status"] in ("error", "skipped")],
             moved=[r for r in recs if r["status"] == "moved"][-10:],
             status=pipe.status, holding=cfg.holding_dir,
+            mb_contact_unset=cfg.mb_contact.strip().lower() in ("", "unset") or "example.com" in cfg.mb_contact.lower(),
             existing=artists.list_artists(cfg.music_dir, cfg.holding_dir),
         )
 

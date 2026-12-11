@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block body %}
+{% if mb_contact_unset %}<div class="flash note">&#9888; <b>MB_CONTACT</b> is not set to a real email or website. MusicBrainz throttles anonymous clients with 503 errors. Set it in the app's environment settings and restart.</div>{% endif %}
 <div class="muted">Holding cell: <code>{{ holding }}</code> · {{ status }}</div>
 <div class="bar">
  <form method="post" action="/scan"><button>Scan now</button></form>

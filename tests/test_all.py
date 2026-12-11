@@ -331,3 +331,45 @@ def test_untouched_old_default_script_is_upgraded(tmp_path):
     (sd / "10_genre_downsample.py").write_bytes(b"# my own edits\n")                # edited -> left alone
     ScriptManager(cfg, Settings(cfg.config_dir / "s.json"), lambda: {}, Path("orchenizer/default_scripts"))
     assert (sd / "10_genre_downsample.py").read_bytes() == b"# my own edits\n"
+
+
+def test_clean_title_and_503_handling(env, monkeypatch):
+    from orchenizer import musicbrainz as m
+    assert m.clean_title("There Is Only One Roy Orbison (Remastered)") == "There Is Only One Roy Orbison"
+    assert m.clean_title("Album (Deluxe Edition) [2011 Remaster]") == "Album"
+    assert m.clean_title("Weird (Live in Paris)") == "Weird (Live in Paris)"
+
+    # 503 with Retry-After is waited out, then succeeds
+    mb = m.MusicBrainz("t@real.org")
+    sleeps, replies = [], iter([(503, {"Retry-After": "2"}), (200, {})])
+
+    class R:
+        def __init__(s, code, h): s.status_code, s.headers = code, h
+        def raise_for_status(s):
+            if s.status_code >= 400: raise m.requests.HTTPError(str(s.status_code))
+        def json(s): return {"releases": []}
+    monkeypatch.setattr(mb, "_get", lambda *a, **k: R(*next(replies)))
+    monkeypatch.setattr(m.time, "sleep", sleeps.append)
+    assert mb._json("release", query="x") == {"releases": []} and sleeps == [2]
+
+
+def test_failed_lookup_is_retried_later(env):
+    import time
+    from orchenizer import pipeline
+    cfg, app, pipe = env
+    class Down(StubMB):
+        def find_release(self, *a, **k): raise RuntimeError("503 busy")
+    good, pipe.mb = pipe.mb, Down()
+    d = cfg.holding_dir / "Album"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "Album")
+    pipe.check()
+    rec = next(iter(pipe.store.all().values()))
+    assert rec["status"] == "review" and rec["mb_failed"] and any("retry" in n for n in rec["notes"])
+    pipe.mb = good
+    assert not pipe.check()                                  # not due yet, nothing changed -> no scan
+    rec["mb_failed"] -= pipeline.RETRY_AFTER + 1
+    pipe.store.put(rec["id"], rec)
+    assert pipe.check()                                      # due -> reprocessed with MusicBrainz back
+    rec = next(iter(pipe.store.all().values()))
+    assert not rec.get("mb_failed") and rec["mb"] and rec["genres"] == ["Rock"]
