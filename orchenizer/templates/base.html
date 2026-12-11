@@ -63,6 +63,7 @@
   <form method="post" action="/scan" class="scanform"><button class="key rescan" title="Look for new albums in the Green Room right now"><i class="led"></i><span class="kt">Rescan Green Room</span></button></form>
  </nav>
 </header>
+{% block deck %}{% endblock %}
 <div id="toasts" role="status" aria-live="polite"></div>
 <script>window.__flashes = {{ get_flashed_messages(with_categories=true)|tojson }};</script>
 <script>

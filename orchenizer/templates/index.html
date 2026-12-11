@@ -1,8 +1,17 @@
 {% extends "base.html" %}
-{% block body %}
-
-<form method="post" id="bulk" class="v-list">
-<div class="toolbar">
+{% block deck %}
+<div class="slab viewdeck">
+ <div class="col"><span class="legend">View</span><div class="vkeys" role="group" aria-label="View mode">
+  <button type="button" data-v="list" title="One album per row, every field"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="20" height="4" rx="1.2"/><rect x="2" y="10" width="20" height="4" rx="1.2"/><rect x="2" y="17" width="20" height="4" rx="1.2"/></svg><span>List</span></button>
+  <button type="button" data-v="grid" title="Two columns, essentials only"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="9" height="9" rx="1.2"/><rect x="13" y="2" width="9" height="9" rx="1.2"/><rect x="2" y="13" width="9" height="9" rx="1.2"/><rect x="13" y="13" width="9" height="9" rx="1.2"/></svg><span>Grid</span></button>
+  <button type="button" data-v="tiles" title="Cover tiles: see lots at once, click to select"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="6" height="6" rx="1.2"/><rect x="9" y="2" width="6" height="6" rx="1.2"/><rect x="16" y="2" width="6" height="6" rx="1.2"/><rect x="2" y="9" width="6" height="6" rx="1.2"/><rect x="9" y="9" width="6" height="6" rx="1.2"/><rect x="16" y="9" width="6" height="6" rx="1.2"/><rect x="2" y="16" width="6" height="6" rx="1.2"/><rect x="9" y="16" width="6" height="6" rx="1.2"/><rect x="16" y="16" width="6" height="6" rx="1.2"/></svg><span>Tiles</span></button>
+ </div></div>
+ <span class="vsep" role="separator"></span>
+ <div class="col grow"><label class="fader" title="Size of the albums (Grid and Tiles)"><span class="legend">Size</span>
+   <input type="range" id="vsize" min="0" max="100" value="40" aria-label="Album size"><span class="ticks"><i></i><i></i><i></i><i></i><i></i></span></label></div>
+ <div class="vlcd"><small>VIEW</small><b id="vname">LIST</b><span class="showing" id="showing"></span></div>
+</div>
+<div class="slab toolbar">
  <div class="col"><span class="legend">Select<span class="meter"><small>SEL</small><b id="count">00</b></span></span><div class="grp">
   <button type="button" id="selAll"><span class="kt">Select All</span></button>
   <button type="button" id="selNone"><span class="kt">Deselect All</span></button>
@@ -10,25 +19,15 @@
  </div></div>
  <span class="sep" role="separator"></span>
  <div class="col"><span class="legend">Actions</span><div class="grp">
-  <button id="btnRe" formaction="/reprocess-selected" disabled><i class="led"></i><span class="kt">Reprocess (0)</span></button>
-  <button id="btnMb" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums"><i class="led"></i><span class="kt">Look up on MusicBrainz (0)</span></button>
-  <button class="go" id="btnApprove" formaction="/approve-selected" disabled><i class="led"></i><span class="kt">Approve and file (0)</span></button>
+  <button id="btnRe" form="bulk" formaction="/reprocess-selected" disabled><i class="led"></i><span class="kt">Reprocess (0)</span></button>
+  <button id="btnMb" form="bulk" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums"><i class="led"></i><span class="kt">Look up on MusicBrainz (0)</span></button>
+  <button class="go" id="btnApprove" form="bulk" formaction="/approve-selected" disabled><i class="led"></i><span class="kt">Approve and file (0)</span></button>
  </div></div>
 </div>
+{% endblock %}
+{% block body %}
+<form method="post" id="bulk" class="v-list">
 <datalist id="artists">{% for a in existing %}<option value="{{ a }}">{% endfor %}</datalist>
-
-<div class="viewbar"><span class="legend">View</span>
- <div class="vpanel">
-  <div class="vlcd"><small>VIEW</small><b id="vname">LIST</b><span class="showing" id="showing"></span></div>
-  <div class="vkeys" role="group" aria-label="View mode">
-   <button type="button" data-v="list" title="One album per row, every field"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="20" height="4" rx="1.2"/><rect x="2" y="10" width="20" height="4" rx="1.2"/><rect x="2" y="17" width="20" height="4" rx="1.2"/></svg><span>List</span></button>
-   <button type="button" data-v="grid" title="Two columns, essentials only"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="9" height="9" rx="1.2"/><rect x="13" y="2" width="9" height="9" rx="1.2"/><rect x="2" y="13" width="9" height="9" rx="1.2"/><rect x="13" y="13" width="9" height="9" rx="1.2"/></svg><span>Grid</span></button>
-   <button type="button" data-v="tiles" title="Cover tiles: see lots at once, click to select"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="6" height="6" rx="1.2"/><rect x="9" y="2" width="6" height="6" rx="1.2"/><rect x="16" y="2" width="6" height="6" rx="1.2"/><rect x="2" y="9" width="6" height="6" rx="1.2"/><rect x="9" y="9" width="6" height="6" rx="1.2"/><rect x="16" y="9" width="6" height="6" rx="1.2"/><rect x="2" y="16" width="6" height="6" rx="1.2"/><rect x="9" y="16" width="6" height="6" rx="1.2"/><rect x="16" y="16" width="6" height="6" rx="1.2"/></svg><span>Tiles</span></button>
-  </div>
-  <label class="fader" title="Size of the albums (Grid and Tiles)"><span class="legend">Size</span>
-   <input type="range" id="vsize" min="0" max="100" value="40" aria-label="Album size"><span class="ticks"><i></i><i></i><i></i><i></i><i></i></span></label>
- </div>
-</div>
 
 <h2 id="h2review">Ready for review</h2>
 <div class="cards" id="secReview">
