@@ -30,12 +30,19 @@ approval screen; files with no album tag land in "Unknown Album" with a warning 
 
 Safety: an existing destination is never overwritten, and short names (4 characters or fewer) only match exactly.
 
-## Run
+## Install on ZimaOS / CasaOS
+
+Use **App Store -> Custom Install -> Import** and paste `docker-compose.yml`. It pulls the prebuilt image
+`ghcr.io/11moo11/orchenizer:latest` and carries the `x-casaos` block that supplies the title, icon and port.
+Music is mounted from `/DATA/Media/Music` (the holding cell is `/DATA/Media/Music/_Holding`); change that
+path if your library is elsewhere. Set `MB_CONTACT` to your email before installing.
+
+## Run with plain Docker (build from source)
 
 Edit `docker-compose.yml` (library path, `MB_CONTACT`, `user:`) then:
 
 ```bash
-docker compose up -d --build
+docker compose -f docker-compose.dev.yml up -d --build
 ```
 
 ## Settings

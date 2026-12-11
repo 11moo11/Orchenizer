@@ -1,20 +1,73 @@
+name: orchenizer
 services:
   orchenizer:
-    build: .
+    image: ghcr.io/11moo11/orchenizer:latest
     container_name: orchenizer
     restart: unless-stopped
-    user: "1000:1000"   # run as the owner of your music files
     ports:
-      - "8080:8080"
+      - target: 8080
+        published: "8080"
+        protocol: tcp
     environment:
-      # MusicBrainz asks every client to identify itself. Put a contact email or URL here.
       MB_CONTACT: "you@example.com"
-      ARTIST_MATCH_THRESHOLD: "88"   # 0-100, how fuzzy artist-folder matching is
-      SCAN_INTERVAL: "30"            # seconds between cheap "anything new?" checks, 0 = manual only
-      SETTLE_SECONDS: "30"           # wait this long after the last file change (finishes downloads)
-      EMBED_COVERS: "true"           # also embed cover art in the audio files on approval
-      HOLDING_NAME: "_Holding"       # holding cell folder name inside the library
+      ARTIST_MATCH_THRESHOLD: "88"
+      SCAN_INTERVAL: "30"
+      SETTLE_SECONDS: "30"
+      EMBED_COVERS: "true"
+      HOLDING_NAME: "_Holding"
     volumes:
-      # Your library root. The holding cell lives inside it as ./_Holding
-      - /path/to/your/Music:/music
-      - ./appdata:/config
+      - type: bind
+        source: /DATA/AppData/$AppID/config
+        target: /config
+      - type: bind
+        source: /DATA/Media/Music
+        target: /music
+    x-casaos:
+      envs:
+        - container: MB_CONTACT
+          description:
+            en_us: "Your email or website. MusicBrainz asks every app to identify itself."
+        - container: ARTIST_MATCH_THRESHOLD
+          description:
+            en_us: "How fuzzy artist-folder matching is (0-100). Lower merges more."
+        - container: SCAN_INTERVAL
+          description:
+            en_us: "Seconds between cheap 'anything new?' checks. 0 = manual only."
+        - container: SETTLE_SECONDS
+          description:
+            en_us: "Wait this long after the last file change so unfinished downloads are skipped."
+        - container: EMBED_COVERS
+          description:
+            en_us: "Also embed cover art inside the audio files when you approve an album."
+        - container: HOLDING_NAME
+          description:
+            en_us: "Name of the holding-cell folder inside your music library."
+      ports:
+        - container: "8080"
+          description:
+            en_us: "Web UI"
+      volumes:
+        - container: /config
+          description:
+            en_us: "App settings, genre rules (genres.yml) and review state"
+        - container: /music
+          description:
+            en_us: "Your music library root. The holding cell is the _Holding folder inside it."
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: orchenizer
+  author: Orchenizer
+  developer: Orchenizer
+  category: Media
+  icon: https://raw.githubusercontent.com/11moo11/orchenizer/claude/peaceful-thompson-57px1n/assets/icon.png
+  title:
+    en_us: Orchenizer
+  tagline:
+    en_us: Tidy new music before it enters your library
+  description:
+    en_us: "Drop albums into a holding folder. Orchenizer finds cover art and covers via MusicBrainz, simplifies genres to your own list, then waits for your review before filing each album under the right artist folder (fuzzy-matched against existing ones)."
+  index: /
+  port_map: "8080"
+  scheme: http
