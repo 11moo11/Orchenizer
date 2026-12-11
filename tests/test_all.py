@@ -688,3 +688,10 @@ def test_manual_mode_never_looks_up_new_albums(env):
 def test_no_genre_is_invented_without_information():
     assert genres.downsample([], RULES) == []
     assert genres.downsample([("polka", 1)], RULES) == ["Other"]
+
+
+def test_toolbar_order(env):
+    cfg, app, pipe = env
+    page = app.test_client().get("/").data.decode()
+    pos = [page.index(k) for k in ('id="selAll"', 'id="selNone"', 'id="selErr"', 'class="sep"', 'id="btnRe"', 'id="btnMb"', 'id="btnApprove"')]
+    assert pos == sorted(pos)            # selection | divider | Reprocess, Look up, Approve and file (rightmost)

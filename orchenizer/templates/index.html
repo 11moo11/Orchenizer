@@ -3,6 +3,8 @@
 <style>
  .room{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 .6rem}.room form{margin:0}
  .toolbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:.6rem 0;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+ .toolbar .grp{display:flex;gap:.5rem;flex-wrap:wrap}.toolbar .sep{width:1px;align-self:stretch;background:var(--border);margin:0 .25rem}
+ .toolbar .go{font-weight:600}
  .toolbar .sp{flex:1}.toolbar .count{color:var(--muted);margin-right:.3rem}
  button:disabled{opacity:.4;cursor:not-allowed}
  .card.pick{position:relative;cursor:pointer;border-width:2px;border-color:var(--border);transition:border-color .1s}
@@ -18,12 +20,17 @@
 
 <form method="post" id="bulk">
 <div class="toolbar">
- <button type="button" id="selAll">Select All</button>
- <button type="button" id="selNone">Deselect All</button>
- <button type="button" id="selErr">Select Errored</button>
- <button class="go" id="btnApprove" formaction="/approve-selected" disabled>Approve and file (0)</button>
- <button id="btnRe" formaction="/reprocess-selected" disabled>Reprocess (0)</button>
- <button id="btnMb" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums">Look up on MusicBrainz (0)</button>
+ <div class="grp">
+  <button type="button" id="selAll">Select All</button>
+  <button type="button" id="selNone">Deselect All</button>
+  <button type="button" id="selErr">Select Errored</button>
+ </div>
+ <span class="sep" role="separator"></span>
+ <div class="grp">
+  <button id="btnRe" formaction="/reprocess-selected" disabled>Reprocess (0)</button>
+  <button id="btnMb" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums">Look up on MusicBrainz (0)</button>
+  <button class="go" id="btnApprove" formaction="/approve-selected" disabled>Approve and file (0)</button>
+ </div>
  <span class="sp"></span>
  <span class="count" id="count">0 selected</span>
 </div>
