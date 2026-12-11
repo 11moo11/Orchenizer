@@ -179,7 +179,7 @@ class Pipeline:
             aid, sig = album_id(g.rel), signature(g.files)
             rec = self.store.get(aid)
             if rec and rec.get("sig") == sig and rec["status"] in ("review", "error", "waiting") \
-                    and not self._due(rec) and not rec.get("reprocess"):
+                    and not self._due(rec) and not rec.get("reprocess") and not self._stale_clash(rec):
                 continue
             if rec and rec.get("force_lookup"):
                 lookup = True                               # the user asked for MusicBrainz explicitly
@@ -313,7 +313,7 @@ class Pipeline:
         if rec.get("dest_is_new") and not opt.get("new_artists", True):
             why.append("new artist folder")
         for n in rec.get("notes", []):
-            if not n.startswith(("No cover art found", "Auto-file skipped", "Held back")):
+            if not n.startswith(("No cover art found", "Auto-file skipped", "Held back", "Completes an album already")):
                 why.append(n)
         return why
 
@@ -426,6 +426,16 @@ class Pipeline:
         self.store.put(aid, rec)
         self.scripts.run("on_filed", dict(rec))
         return rec["dest"]
+
+    def _stale_clash(self, rec: dict) -> bool:
+        """An 'already exists' failure recorded earlier that no longer applies (the rest of the album can now be merged in)."""
+        if rec["status"] != "review" or not any(n.startswith("Auto-file skipped: Destination already exists") for n in rec.get("notes", [])):
+            return False
+        try:
+            c = self.check_dest(rec, self.cfg.music_dir / artists.sanitize(rec["dest_artist"]) / artists.sanitize(rec["folder_name"]))
+        except Exception:
+            return False
+        return bool(c.get("merge") or c.get("upgrade"))
 
     def _filed_part(self, g: Group) -> list[Path]:
         """Audio already in the library under the folder this album would be filed to (an earlier part of the same album)."""

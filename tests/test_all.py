@@ -964,3 +964,22 @@ def test_track_numbers_fall_back_to_file_names(env):
     pipe.scan()
     r = next(iter(pipe.store.all().values()))
     assert r["status"] == "waiting"
+
+
+def test_yolo_merges_rest_of_album_and_clears_old_skip_note(env):
+    cfg, app, pipe = env
+    lib = cfg.music_dir / "Johnny Cash" / "At Folsom Prison"
+    for n in (1, 3):
+        numbered(lib / f"{n:02d} - Song.mp3", "Johnny Cash", "At Folsom Prison", n)
+    d = cfg.holding_dir / "At Folsom Prison"
+    for n in (2, 4):
+        numbered(d / f"{n:02d} - Song.mp3", "Johnny Cash", "At Folsom Prison", n)
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    r["notes"].append("Auto-file skipped: Destination already exists: Johnny Cash/At Folsom Prison")   # left by the old version
+    pipe.store.put(r["id"], r)
+    pipe.yolo = lambda: {"on": True, "confidence": 0, "new_artists": True}
+    pipe.mb = ScoreMB(100) if "ScoreMB" in globals() else pipe.mb
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert not any("Auto-file skipped" in n for n in r["notes"])
