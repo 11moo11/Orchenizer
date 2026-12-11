@@ -1,20 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-<style>
- .room{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.2rem 0 .6rem}.room form{margin:0}
- .toolbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:.6rem 0;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
- .toolbar .grp{display:flex;gap:.5rem;flex-wrap:wrap}.toolbar .sep{width:1px;align-self:stretch;background:var(--border);margin:0 .25rem}
- .toolbar .go{font-weight:600}
- .toolbar .sp{flex:1}.toolbar .count{color:var(--muted);margin-right:.3rem}
- button:disabled{opacity:.4;cursor:not-allowed}
- .card.pick{position:relative;cursor:pointer;border-width:2px;border-color:var(--border);transition:border-color .1s}
- .card.pick .chk{width:22px;height:22px;flex:none;accent-color:var(--go);cursor:pointer;align-self:flex-start;margin-top:2px}
- .card.sel{border-color:var(--go);background:color-mix(in srgb,var(--go) 14%,var(--card));box-shadow:0 0 0 1px var(--go)}
- .card.sel::after{content:"\2713  Selected";position:absolute;top:-11px;right:14px;background:var(--go);color:#fff;font-size:12px;font-weight:600;padding:1px 10px;border-radius:9px}
- .card.bad:not(.sel){border-color:var(--warn)}
- .card .body{flex:1;min-width:0}
- .card .grid>label,.card .grid>b,.card .grid>span:not(:empty),.card .grid>.dest{padding-top:.4rem}.dest-path{word-break:break-all}.dest-status .tag{margin-right:.35rem;color:var(--fg)}
-</style>
 
 <div class="room"><form method="post" action="/scan"><button title="Look for new albums in the Green Room right now">Rescan Green Room</button></form></div>
 
@@ -40,9 +25,9 @@
 {% for r in review %}
 <div class="card pick {{ 'bad' if r.errored }}" data-status="review" data-errored="{{ 1 if r.errored else 0 }}">
  <input type="checkbox" class="chk" name="sel" value="{{ r.id }}" aria-label="Select {{ r.rel }}">
- {% if r.cover or r.cover_state == 'embedded' %}<img class="art" src="/album/{{ r.id }}/cover" alt="cover"
-   onerror="this.outerHTML='<div class=&quot;art&quot;>cover unreadable</div>'">{% else %}<div class="art">no cover</div>{% endif %}
- <div class="body"><div class="grid" style="display:grid;grid-template-columns:90px 1fr;gap:.45rem .6rem;align-items:start">
+ <div class="jacket">{% if r.cover or r.cover_state == 'embedded' %}<img class="art" src="/album/{{ r.id }}/cover" alt="cover"
+   onerror="this.outerHTML='<div class=&quot;art&quot;>cover unreadable</div>'">{% else %}<div class="art">no cover</div>{% endif %}</div>
+ <div class="body"><div class="grid">
   <b>Source</b><span>{{ r.rel }} <span class="muted">· {{ r.tracks }} tracks{% if r.year %} · {{ r.year }}{% endif %}</span></span>
   <label>Artist</label>
   <div><input type="text" name="artist_{{ r.id }}" value="{{ r.dest_artist }}" list="artists">
@@ -62,7 +47,7 @@
   {% for n in r.notes %}<span></span><span class="note">⚠ {{ n }}</span>{% endfor %}
  </div></div>
 </div>
-{% else %}<p class="muted">Nothing waiting. Drop album folders into the Green Room and they'll show up here.</p>{% endfor %}
+{% else %}<div class="empty"><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><span>The crate&rsquo;s empty. Drop some albums in the Green Room and they&rsquo;ll show up here.</span></div>{% endfor %}
 
 {% if problems %}<h2>Needs attention</h2>
 {% for r in problems %}

@@ -4,15 +4,15 @@
  <h3>Theme</h3>
  <div style="display:flex;flex-wrap:wrap;gap:.6rem">
  {% for key, t in themes.items() %}
-  <label class="box" style="margin:0;cursor:pointer;background:{{ t.card }};color:{{ t.fg }};border-color:{{ t.border }};min-width:130px">
+  <label class="box" style="margin:0;cursor:pointer;background:{{ t.card }};color:{{ t.ink }};border-color:{{ t.edge }};min-width:130px">
    <input type="radio" name="theme" value="{{ key }}" {{ 'checked' if current.theme == key }}
     onchange="document.documentElement.dataset.theme='{{ key }}'"> <b>{{ t.label }}</b>
-   <div style="margin-top:.4rem;display:flex;gap:4px">{% for c in (t.bg, t.btn, t.go, t.warn, t.match) %}<span style="width:18px;height:18px;border-radius:4px;background:{{ c }};border:1px solid {{ t.border }}"></span>{% endfor %}</div>
+   <div style="margin-top:.4rem;display:flex;gap:4px">{% for c in (t.bg, t.btn, t.go, t.warn, t.match) %}<span style="width:18px;height:18px;border-radius:4px;background:{{ c }};border:2px solid {{ t.edge }}"></span>{% endfor %}</div>
   </label>
  {% endfor %}</div>
  <h3>Custom CSS</h3>
  <p class="muted">Optional. Applied on top of the theme. Override the colour variables or anything else, e.g.
-  <code>html{--go:#c0392b;}</code> &middot; variables: bg, fg, muted, card, border, input, btn, go, warn, new, match.</p>
+  <code>html{--go:#c0392b;}</code> &middot; variables: bg, fg, muted, card, border, input, btn, go, warn, new, match, ink (text on cards), inkm, accent, edge (outlines), bar, shadow.</p>
  <textarea name="custom_css" rows="8" spellcheck="false">{{ current.custom_css }}</textarea>
  <div class="bar"><button class="go">Save</button></div>
 </form>

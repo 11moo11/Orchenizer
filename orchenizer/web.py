@@ -6,7 +6,7 @@ from pathlib import Path
 
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, url_for
 
-from . import artists, genres, scripts as scripts_mod, themes
+from . import __version__, artists, genres, scripts as scripts_mod, themes
 from .config import Config
 from .musicbrainz import MusicBrainz
 from .pipeline import Pipeline
@@ -43,9 +43,9 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     @app.context_processor
     def inject():
         s = settings.get()
-        theme = s["theme"] if s["theme"] in themes.THEMES else "dark"
+        theme = s["theme"] if s["theme"] in themes.THEMES else themes.DEFAULT_THEME
         return {"theme": theme, "theme_css": themes.css(), "custom_css": s["custom_css"],
-                "script_tabs": scripts.tabs()}
+                "script_tabs": scripts.tabs(), "ver": __version__}
 
     @app.get("/health")
     def health():
@@ -288,8 +288,8 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     @app.route("/settings/themes", methods=["GET", "POST"])
     def settings_themes():
         if request.method == "POST":
-            choice = request.form.get("theme", "dark")
-            settings.update(theme=choice if choice in themes.THEMES else "dark",
+            choice = request.form.get("theme", themes.DEFAULT_THEME)
+            settings.update(theme=choice if choice in themes.THEMES else themes.DEFAULT_THEME,
                             custom_css=request.form.get("custom_css", ""))
             flash("Theme saved", "success")
             return redirect(url_for("settings_themes"))

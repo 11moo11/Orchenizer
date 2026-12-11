@@ -52,8 +52,10 @@ Open **Settings** in the web UI.
 - **Genres** - this tab belongs to the *Genre downsampler* script and is shown only while that script is on. Edit your genre list and keywords, how many genres to keep, and what happens when nothing
   matches. The page explains the scoring and has a **tester**: type genres as MusicBrainz might return them
   (`symphonic black metal*5, shoegaze*2`) and see which keyword scored what, without saving.
-- **Themes** - Dark, Light, Midnight, Solarized, High contrast, plus a custom CSS box (override the `--bg`,
-  `--go`, ... variables or anything else).
+- **Themes** - *Record Store* (default: walnut crate panelling, cream record sleeves, 70s stripes), *Sleeve* (the
+  light version), plus Modern dark/light, Midnight, Solarized and High contrast, and a custom CSS box (override the
+  `--bg`, `--accent`, ... variables or anything else). All fonts and textures ship inside the app - nothing is
+  loaded from other sites (fonts: Shrikhand, Fraunces, DM Sans, Courier Prime, all OFL; see `orchenizer/static/fonts/README.txt`).
 - **Scripts** - Python files in `/config/scripts`, run in filename order. Hooks: `on_process(album, ctx)`
   (before review - change genres, artist folder, album folder, add warnings) and `on_filed(album, ctx)` (after
   an album is moved). **The genre downsampler is itself a script** (`10_genre_downsample.py`): edit it to change

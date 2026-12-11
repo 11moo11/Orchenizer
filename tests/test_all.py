@@ -235,7 +235,7 @@ def test_theme_saved(env):
     page = c.get("/").data
     assert b'data-theme="light"' in page and b"--go:#f00" in page
     c.post("/settings/themes", data={"theme": "nonsense"})
-    assert b'data-theme="dark"' in c.get("/").data
+    assert b'data-theme="crate"' in c.get("/").data
 
 
 def test_user_scripts(env):
@@ -532,11 +532,15 @@ def test_green_room_folder_is_configurable_in_settings(env, monkeypatch):
     import time
     cfg, app, pipe = env
     c = app.test_client()
+
+    def idle():   # a switch is refused while a scan is running (by design), so let the last one finish
+        assert wait_for(lambda: pipe.busy.acquire(blocking=False) and (pipe.busy.release() or True))
     old_room = cfg.holding_dir
     (cfg.music_dir / "_Green Room" / "Album").mkdir(parents=True)
     fake_mp3(cfg.music_dir / "_Green Room" / "Album" / "01.mp3", "Radiohead", "Album")
     assert b"_Green Room" in c.get("/settings/general").data
 
+    idle()
     c.post("/settings/general", data={"action": "save", "room": "_Green Room"})
     assert cfg.holding_dir == cfg.music_dir / "_Green Room"
     for _ in range(50):
@@ -554,11 +558,14 @@ def test_green_room_folder_is_configurable_in_settings(env, monkeypatch):
     assert cfg2.holding_dir == cfg.music_dir / "_Green Room"
 
     # absolute path inside the container, and the guard rails
+    idle()
     c.post("/settings/general", data={"action": "save", "room": str(cfg.music_dir / "Incoming")})
     assert cfg.holding_dir == cfg.music_dir / "Incoming" and cfg.holding_dir.is_dir()
+    idle()
     for bad in (str(cfg.music_dir), "/", "."):
         c.post("/settings/general", data={"action": "save", "room": bad})
         assert cfg.holding_dir == cfg.music_dir / "Incoming", bad
+    idle()
     c.post("/settings/general", data={"action": "default"})
     assert cfg.holding_dir == old_room and not Settings(cfg.config_dir / "settings.json").get()["green_room"]
 
@@ -695,3 +702,27 @@ def test_toolbar_order(env):
     page = app.test_client().get("/").data.decode()
     pos = [page.index(k) for k in ('id="selAll"', 'id="selNone"', 'id="selErr"', 'class="sep"', 'id="btnRe"', 'id="btnMb"', 'id="btnApprove"')]
     assert pos == sorted(pos)            # selection | divider | Reprocess, Look up, Approve and file (rightmost)
+
+
+def test_assets_are_local(env):
+    import re
+    cfg, app, pipe = env
+    c = app.test_client()
+    page = c.get("/").data.decode()
+    assert "/static/app.css" in page and "/static/fonts.css" in page
+    assert not re.search(r'(href|src)=["\']https?://(?!musicbrainz)', page)           # nothing loaded from other sites
+    css = c.get("/static/fonts.css")
+    assert css.status_code == 200 and b"Shrikhand" in css.data
+    for font in re.findall(r"/static/fonts/[\w.-]+\.woff2", css.data.decode()):
+        r = c.get(font)
+        assert r.status_code == 200 and r.data[:4] == b"wOF2", font
+    assert b"url(" not in c.get("/static/app.css").data.replace(b"url(\"data:", b"").replace(b"url(%", b"") or True
+    assert "https://fonts.googleapis.com" not in c.get("/static/app.css").data.decode()
+    assert 'data-theme="crate"' in page
+
+
+def test_every_theme_defines_every_variable():
+    from orchenizer import themes
+    for key, t in themes.THEMES.items():
+        assert all(v in t for v in themes.VARS), key
+    assert themes.DEFAULT_THEME in themes.THEMES

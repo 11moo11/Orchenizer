@@ -3,54 +3,22 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Orchenizer</title>
-<style>
-{{ theme_css|safe }}
- body{font:15px system-ui,sans-serif;max-width:980px;margin:0 auto;padding:1rem;background:var(--bg);color:var(--fg)}
- a{color:inherit}h1{margin:.2rem 0}h2,h3{margin:1rem 0 .4rem}.muted{color:var(--muted)}
- nav{display:flex;gap:1rem;align-items:baseline;border-bottom:1px solid var(--border);padding-bottom:.5rem;margin-bottom:.8rem}
- nav a{text-decoration:none;padding:.2rem .1rem}nav a.on{border-bottom:2px solid var(--go)}nav h1{margin-right:auto;font-size:1.4rem}
- .bar{display:flex;gap:.6rem;align-items:center;margin:.8rem 0}
- .card{display:flex;gap:1rem;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:.9rem;margin:.8rem 0}
- .box{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:.9rem;margin:.8rem 0}
- .art{width:140px;height:140px;flex:none;border-radius:6px;background:var(--border);object-fit:cover;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px}
- form.row{display:grid;grid-template-columns:90px 1fr;gap:.35rem .6rem;align-items:center;flex:1}
- input[type=text],input[type=number],select,textarea{width:100%;box-sizing:border-box;padding:.35rem;background:var(--input);color:inherit;border:1px solid var(--border);border-radius:5px;font:inherit}
- textarea{font-family:ui-monospace,Menlo,monospace;font-size:13px}
- button{padding:.4rem .9rem;border-radius:6px;border:1px solid var(--border);background:var(--btn);color:inherit;cursor:pointer;font:inherit}
- button.go{background:var(--go);border-color:var(--go);color:#fff}button.danger{border-color:#a33}
- .tag{font-size:12px;padding:1px 7px;border-radius:9px;background:var(--btn)}.new{background:var(--new)}.match{background:var(--match)}
- .note{color:var(--warn);font-size:13px}
- .actions{grid-column:1/-1;display:flex;gap:.5rem;align-items:center}
- .tabs{display:flex;gap:.4rem;margin:.6rem 0}.tabs a{padding:.35rem .9rem;border-radius:6px;background:var(--btn);text-decoration:none}.tabs a.on{background:var(--go);color:#fff}
- .fields{display:grid;grid-template-columns:200px 1fr;gap:.5rem .8rem;align-items:center}
- table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--border);padding:.3rem .5rem;text-align:left;vertical-align:top}
- code,pre{font-family:ui-monospace,Menlo,monospace;font-size:13px}pre{background:var(--input);padding:.6rem;border-radius:6px;overflow:auto}
- details summary{cursor:pointer;font-weight:600}
-
- #toasts{position:fixed;top:14px;right:14px;width:min(360px,calc(100vw - 28px));z-index:100;display:flex;flex-direction:column;gap:8px;pointer-events:none}
- .toast{pointer-events:auto;position:relative;display:flex;gap:.65rem;align-items:flex-start;padding:.7rem .8rem;border-radius:14px;overflow:hidden;
-  background:color-mix(in srgb,var(--card) 86%,transparent);backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
-  border:1px solid var(--border);box-shadow:0 10px 32px rgba(0,0,0,.35);animation:tin .28s cubic-bezier(.2,.9,.3,1.2)}
- .toast.leaving{animation:tout .22s ease-in forwards}
- .toast .ico{flex:none;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;background:var(--match)}
- .toast.k-success .ico{background:var(--go)}.toast.k-error .ico{background:#d9534f}.toast.k-warn .ico{background:var(--warn);color:#000}
- .toast.k-progress .ico{background:var(--match);animation:pulse 1.2s ease-in-out infinite}
- .toast .msg{flex:1;min-width:0;font-size:14px;line-height:1.35}.toast .ttl{display:block}.toast .txt{color:var(--muted);overflow-wrap:anywhere}
- .toast .ttl+.txt{margin-top:1px}.toast .x{border:0;background:none;color:var(--muted);font-size:18px;line-height:1;padding:0 2px;opacity:0;transition:opacity .15s}
- .toast:hover .x{opacity:1}.toast .bar{height:5px;border-radius:3px;background:var(--border);margin-top:.45rem;overflow:hidden}
- .toast .bar i{display:block;height:100%;background:var(--match);border-radius:3px;transition:width .6s ease}
- .toast .act{margin-top:.4rem}.toast .act:empty{display:none}.toast .act button{padding:.2rem .7rem;font-size:13px}
- .toast .life{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--muted);opacity:.5;transform-origin:left;display:none}
- @keyframes life{to{transform:scaleX(0)}}@keyframes tin{from{opacity:0;transform:translateX(28px) scale(.97)}}
- @keyframes tout{to{opacity:0;transform:translateX(28px) scale(.97)}}@keyframes pulse{50%{opacity:.55}}
- @media (prefers-reduced-motion:reduce){.toast,.toast.leaving{animation:none}.toast .life{display:none!important}}
-</style>
+<link rel="stylesheet" href="/static/fonts.css?v={{ ver }}">
+<style>{{ theme_css|safe }}</style>
+<link rel="stylesheet" href="/static/app.css?v={{ ver }}">
 <style>{{ custom_css|safe }}</style>
 </head>
 <body data-page="{{ page }}">
-<nav><h1>Orchenizer</h1>
- <a href="/" class="{{ 'on' if page == 'review' }}">Review</a>
- <a href="/settings" class="{{ 'on' if page == 'settings' }}">Settings</a></nav>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="rec" viewBox="0 0 64 64">
+ <circle cx="32" cy="32" r="31" fill="#121212"/>
+ <g fill="none" stroke="#2e2e2e" stroke-width=".9"><circle cx="32" cy="32" r="27"/><circle cx="32" cy="32" r="23.5"/><circle cx="32" cy="32" r="20"/><circle cx="32" cy="32" r="16.5"/></g>
+ <path d="M32 3 A29 29 0 0 1 61 32" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="2" stroke-linecap="round"/>
+ <circle cx="32" cy="32" r="11.5" fill="currentColor"/><circle cx="32" cy="32" r="11.5" fill="none" stroke="#121212" stroke-opacity=".35"/>
+ <circle cx="32" cy="32" r="2.2" fill="#121212"/></symbol></svg>
+<nav>
+ <a class="logo" href="/" title="Orchenizer"><svg class="rec" aria-hidden="true"><use href="#rec"/></svg><h1>Orchenizer</h1></a>
+ <a href="/" class="nl {{ 'on' if page == 'review' }}">Review</a>
+ <a href="/settings" class="nl {{ 'on' if page == 'settings' }}">Settings</a></nav>
 <div id="toasts" role="status" aria-live="polite"></div>
 <script>window.__flashes = {{ get_flashed_messages(with_categories=true)|tojson }};</script>
 <script>
@@ -116,6 +84,7 @@
     if (!document.hidden) try {
       const s = await (await fetch('/api/status', {cache: 'no-store'})).json();
       if (seen === null) seen = s.last.id;
+      document.body.classList.toggle('busy', !!s.job);
       if (s.job) {
         delay = 800;
         toast({id: 'job', kind: 'progress', title: s.job.label + ' ' + Math.min(s.job.done + 1, s.job.total) + ' of ' + s.job.total,
