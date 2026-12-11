@@ -113,6 +113,14 @@ class MusicBrainz:
             score=best[2],
         )
 
+    def get_release(self, mbid: str) -> MBRelease:
+        """A release the user named by link or ID."""
+        r = self._json(f"release/{mbid}", inc="artist-credits release-groups")
+        credit = r.get("artist-credit") or [{}]
+        return MBRelease(mbid=r["id"], rgid=(r.get("release-group") or {}).get("id"),
+                         artist="".join(c.get("name", "") + c.get("joinphrase", "") for c in credit),
+                         title=r.get("title", ""), year=(r.get("date") or "")[:4], score=100)
+
     def genres(self, rel: MBRelease) -> list[tuple[str, int]]:
         """Release-group genres, falling back to the release's, then the artist's."""
         found: dict[str, int] = {}
@@ -145,6 +153,18 @@ class MusicBrainz:
             if r.status_code == 200 and r.content:
                 return r.content, r.headers.get("Content-Type", "image/jpeg").split(";")[0]
         return None
+
+
+_MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+
+
+def parse_release_ref(text: str) -> str | None:
+    """A MusicBrainz release link or bare ID -> the release ID. Release-group links are refused (they name no single release)."""
+    text = (text or "").strip()
+    if "/release-group/" in text:
+        return None
+    m = _MBID.search(text)
+    return m.group(0).lower() if m else None
 
 
 def plain_title(t: str) -> str:

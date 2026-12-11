@@ -155,6 +155,17 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         flash(f"Looking up {len(ids)} album(s) on MusicBrainz", "info")
         return redirect(url_for("index"))
 
+    @app.post("/album/<aid>/mbid")
+    def use_release(aid):
+        try:
+            if not pipe.store.get(aid):
+                raise ValueError("Album not found")
+            pipe.use_release(aid, request.form.get(f"mbref_{aid}", ""))
+            flash("Using that MusicBrainz release - reading the album again", "info")
+        except ValueError as e:
+            flash(str(e), "error")
+        return redirect(url_for("index"))
+
     @app.get("/album/<aid>/cover")
     def cover(aid):
         found = pipe.ensure_preview(aid)

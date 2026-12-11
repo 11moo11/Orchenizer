@@ -399,3 +399,8 @@ details summary { cursor: pointer; font: 800 1.05rem var(--serif); }
 .msgs .tx { font-size: 12px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .msgs .tt { white-space: normal; overflow-wrap: anywhere; }
 .msgs .m.k-error, .msgs .m.k-progress, .msgs .m.k-warn { opacity: 1 !important; }
+
+/* paste-a-MusicBrainz-link field on a card */
+.mbpick { display: flex; gap: 6px; align-items: center; }
+.mbpick input { flex: 1; min-width: 0; }
+.mbpick .mbuse { white-space: nowrap; padding: 5px 10px; font-size: 12px; }

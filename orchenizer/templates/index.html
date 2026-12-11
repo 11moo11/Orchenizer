@@ -57,6 +57,9 @@
      data-score="{{ r.match_score }}" data-closest='{{ (r.candidates[0] if r.candidates else None)|tojson }}'>
      <code class="dest-path"></code> <span class="dest-warn note"></span></div></div>
    {% for n in r.notes %}<div class="row note-row"><span></span><span class="note">⚠ {{ n }}</span></div>{% endfor %}
+   {% if r.status in ('review', 'error') %}<div class="row"><label>MusicBrainz</label>
+    <div class="mbpick"><input type="text" name="mbref_{{ r.id }}" placeholder="Paste a MusicBrainz release link or ID" autocomplete="off">
+     <button type="submit" formaction="/album/{{ r.id }}/mbid" formnovalidate class="mbuse">Use this release</button></div></div>{% endif %}
   </div>
  </div></div>
 </div>
@@ -102,6 +105,9 @@
     a.querySelector('.kt').textContent = 'Approve and file (' + ready + ')'; a.disabled = ready === 0;
     const m = document.getElementById('btnMb'); m.querySelector('.kt').textContent = 'Look up on MusicBrainz (' + n + ')'; m.disabled = n === 0;
   }
+  document.querySelectorAll('.mbpick input').forEach(i => i.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); i.parentNode.querySelector('button').click(); }   // Enter uses this release, not the toolbar's default
+  }));
   const shown = c => !c.classList.contains('hide');
   function setAll(fn) { cards.forEach((c, i) => boxes[i].checked = shown(c) && fn(c)); refresh(); }
   document.getElementById('selAll').onclick = () => setAll(() => true);

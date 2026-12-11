@@ -1013,3 +1013,29 @@ def test_musicbrainz_search_tolerates_punctuation_and_explains_failures():
     rel["title"] = "Something Else Entirely"
     assert mb.find_release("Johnny Cash", "American VI - Ain’t No Grave", 10) is None
     assert any("Something Else Entirely" in t and "needs 85%" in t for t in mb.last_trace)
+
+
+def test_paste_a_musicbrainz_link_uses_that_release(env):
+    from orchenizer.musicbrainz import MBRelease, parse_release_ref
+    cfg, app, pipe = env
+    mbid = "1e980599-f116-4dc9-9ca8-54b235ae9ae5"
+    assert parse_release_ref(f"https://musicbrainz.org/release/{mbid}") == mbid and parse_release_ref(mbid.upper()) == mbid
+    assert parse_release_ref("https://musicbrainz.org/release-group/" + mbid) is None and parse_release_ref("nonsense") is None
+
+    class Named(StubMB):
+        def find_release(self, *a, **k): return None
+        def get_release(self, i): return MBRelease(i, "rg", "Johnny Cash", "American VI: Ain't No Grave", "2010", 100)
+    pipe.mb = Named()
+    d = cfg.holding_dir / "Odd Name"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Johnny Cash", "Odd Name")
+    pipe.scan()
+    r = next(iter(pipe.store.all().values()))
+    assert any("No confident" in n for n in r["notes"])
+    assert 'name="mbref_' in app.test_client().get("/").data.decode()
+    bad = app.test_client().post(f"/album/{r['id']}/mbid", data={f"mbref_{r['id']}": "nope"}, follow_redirects=True)
+    assert b"doesn" in bad.data
+    app.test_client().post(f"/album/{r['id']}/mbid", data={f"mbref_{r['id']}": f"https://musicbrainz.org/release/{mbid}"})
+    assert wait_for(lambda: (pipe.store.get(r["id"]) or {}).get("mb", {}) and pipe.store.get(r["id"])["mb"]["id"] == mbid)
+    r = pipe.store.get(r["id"])
+    assert not any("No confident" in n for n in r["notes"]) and r["mb_override"] == mbid

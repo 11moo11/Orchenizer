@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import artists, genres as genre_mod, quality, tags
 from .config import Config
-from .musicbrainz import MusicBrainz
+from .musicbrainz import MusicBrainz, parse_release_ref
 from .store import Store
 
 log = logging.getLogger("orchenizer")
@@ -234,8 +234,15 @@ class Pipeline:
             mb_rel, mb_genres = None, []
             rec["mb_state"] = "skipped" if not lookup else "done"
             try:
-                if lookup:   # "populate only" passes never contact MusicBrainz
+                override = (self.store.get(aid) or {}).get("mb_override")
+                if override:
+                    rec["mb_override"] = override
+                if lookup and override:    # the user named the release themselves
+                    mb_rel = self.mb.get_release(override)
+                    mb_genres = self.mb.genres(mb_rel)
+                elif lookup:   # "populate only" passes never contact MusicBrainz
                     mb_rel = self.mb.find_release(artist, album, len(files))
+                if lookup and not override:
                     if mb_rel:
                         mb_genres = self.mb.genres(mb_rel)
                     else:
@@ -488,6 +495,18 @@ class Pipeline:
                 self.store.put(rec["id"], rec)
                 n += 1
         return n
+
+    def use_release(self, aid: str, ref: str) -> None:
+        """Take this album's MusicBrainz release from a link or ID the user pasted, then re-read it with that release."""
+        mbid = parse_release_ref(ref)
+        if not mbid:
+            raise ValueError("That doesn't look like a MusicBrainz release link or ID (a release page, not a release group).")
+        rec = self.store.get(aid)
+        if not rec:
+            raise ValueError("Album not found")
+        rec["mb_override"] = mbid
+        self.store.put(aid, rec)
+        self.reprocess_many([aid], True)
 
     def reprocess_many(self, ids: list[str], lookup: bool = False) -> None:
         """Re-read these albums. lookup=True also asks MusicBrainz, whatever the auto-lookup setting."""
