@@ -42,13 +42,19 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         return "ok"
 
     # ---- review queue -------------------------------------------------------------
+    def is_errored(r: dict) -> bool:
+        return r["status"] == "error" or bool(r.get("mb_failed")) or any(
+            "failed" in n.lower() for n in r.get("notes", []))
+
     @app.get("/")
     def index():
         recs = sorted(pipe.store.all().values(), key=lambda r: r["rel"].lower())
+        for r in recs:
+            r["errored"] = is_errored(r)
         return render_template(
             "index.html", page="review",
             review=[r for r in recs if r["status"] == "review"],
-            problems=[r for r in recs if r["status"] in ("error", "skipped")],
+            problems=[r for r in recs if r["status"] == "error"],
             moved=[r for r in recs if r["status"] == "moved"][-10:],
             status=pipe.status, holding=cfg.holding_dir,
             mb_contact_unset=cfg.mb_contact.strip().lower() in ("", "unset") or "example.com" in cfg.mb_contact.lower(),
@@ -60,44 +66,57 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         bg(pipe.check, True)
         return redirect(url_for("index"))
 
+    def file_one(aid: str, form) -> str:
+        rec = pipe.store.get(aid)
+        return pipe.approve(
+            aid,
+            form.get(f"artist_{aid}") or form.get("artist") or rec["dest_artist"],
+            form.get(f"folder_{aid}") or form.get("folder") or rec["folder_name"],
+            form.get(f"genres_{aid}", form.get("genres", "; ".join(rec["genres"]))),
+        )
+
     @app.post("/album/<aid>/approve")
     def approve(aid):
         try:
-            dest = pipe.approve(aid, request.form["artist"], request.form["folder"], request.form["genres"])
-            flash(f"Filed under {dest}")
+            flash(f"Filed under {file_one(aid, request.form)}")
         except Exception as e:
             flash(f"Could not file album: {e}")
         return redirect(url_for("index"))
 
-    @app.post("/approve-all")
-    def approve_all():
-        ok = 0
-        for r in pipe.store.all().values():
-            if r["status"] == "review":
-                try:
-                    pipe.approve(r["id"], r["dest_artist"], r["folder_name"], "; ".join(r["genres"]))
-                    ok += 1
-                except Exception as e:
-                    flash(f"{r['rel']}: {e}")
-        flash(f"Filed {ok} album(s)")
+    @app.post("/approve-selected")
+    def approve_selected():
+        ok, skipped = 0, 0
+        for aid in request.form.getlist("sel"):
+            rec = pipe.store.get(aid)
+            if not rec or rec["status"] != "review":
+                skipped += 1
+                continue
+            try:
+                file_one(aid, request.form)
+                ok += 1
+            except Exception as e:
+                flash(f"{rec['rel']}: {e}")
+        flash(f"Filed {ok} album(s)" + (f"; {skipped} selected item(s) were not ready to file" if skipped else ""))
         return redirect(url_for("index"))
 
-    @app.post("/album/<aid>/skip")
-    def skip(aid):
-        pipe.skip(aid)
+    @app.post("/reprocess-selected")
+    def reprocess_selected():
+        ids = [i for i in request.form.getlist("sel") if pipe.store.get(i)]
+        bg(pipe.reprocess_many, ids)
+        flash(f"Reprocessing {len(ids)} album(s)")
         return redirect(url_for("index"))
 
     @app.post("/album/<aid>/reprocess")
     def reprocess(aid):
-        bg(pipe.reprocess, aid)
+        bg(pipe.reprocess_many, [aid])
         return redirect(url_for("index"))
 
     @app.get("/album/<aid>/cover")
     def cover(aid):
-        rec = pipe.store.get(aid)
-        if not rec or not rec.get("cover_abs"):
+        found = pipe.ensure_preview(aid)
+        if not found:
             abort(404)
-        path = Path(rec["cover_abs"]).resolve()
+        path = found.resolve()
         allowed = (cfg.holding_dir.resolve(), (cfg.config_dir / "covers").resolve())
         if not any(a in path.parents for a in allowed) or not path.is_file():
             abort(404)

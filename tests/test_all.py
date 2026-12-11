@@ -373,3 +373,70 @@ def test_failed_lookup_is_retried_later(env):
     assert pipe.check()                                      # due -> reprocessed with MusicBrainz back
     rec = next(iter(pipe.store.all().values()))
     assert not rec.get("mb_failed") and rec["mb"] and rec["genres"] == ["Rock"]
+
+
+def test_embedded_cover_is_previewed_not_duplicated(env):
+    from orchenizer import tags as T
+    cfg, app, pipe = env
+    d = cfg.holding_dir / "Album"
+    d.mkdir(parents=True)
+    fake_mp3(d / "01.mp3", "Radiohead", "Album")
+    T.embed_cover(d / "01.mp3", PNG, "image/png")
+    pipe.scan()
+    rec = next(iter(pipe.store.all().values()))
+    assert rec["cover_state"] == "embedded" and not rec["cover"]
+    c = app.test_client()
+    page = c.get("/").data
+    assert f'/album/{rec["id"]}/cover'.encode() in page            # an <img>, not "no cover"
+    r = c.get(f"/album/{rec['id']}/cover")
+    assert r.status_code == 200 and r.data == PNG
+    c.post("/approve-selected", data={"sel": rec["id"]})
+    out = cfg.music_dir / "Radiohead" / "Album"
+    assert (out / "01.mp3").exists() and not list(out.glob("cover.*"))   # nothing extra written
+    assert not list((cfg.config_dir / "covers").glob("*"))                # cache cleaned up
+
+
+def test_bulk_select_actions(env):
+    cfg, app, pipe = env
+    for name in ("A1", "B2", "C3"):
+        d = cfg.holding_dir / name
+        d.mkdir(parents=True)
+        fake_mp3(d / "01.mp3", "Radiohead", name)
+    pipe.scan()
+    recs = {r["rel"]: r for r in pipe.store.all().values()}
+    c = app.test_client()
+    page = c.get("/").data.decode()
+    assert "Select All" in page and "Deselect All" in page and "Select Errored" in page
+    assert "Approve and file (" in page and "Reprocess (" in page and "Skip" not in page
+
+    # approve two selected albums with an edited folder name for one of them
+    c.post("/approve-selected", data={"sel": [recs["A1"]["id"], recs["B2"]["id"]],
+                                      f"folder_{recs['B2']['id']}": "Renamed", f"genres_{recs['B2']['id']}": "Jazz"})
+    assert (cfg.music_dir / "Radiohead" / "A1" / "01.mp3").exists()
+    assert (cfg.music_dir / "Radiohead" / "Renamed" / "01.mp3").exists()
+    assert mutagen.File(cfg.music_dir / "Radiohead" / "Renamed" / "01.mp3", easy=True)["genre"] == ["Jazz"]
+    assert (cfg.holding_dir / "C3" / "01.mp3").exists()                      # unselected album untouched
+
+    # reprocess selected, and errored detection
+    rec = recs["C3"]
+    rec["mb_failed"] = 1.0
+    pipe.store.put(rec["id"], rec)
+    assert 'data-errored="1"' in c.get("/").data.decode()
+    c.post("/reprocess-selected", data={"sel": rec["id"]})
+    import time
+    for _ in range(50):
+        r = pipe.store.get(rec["id"])
+        if r and r["status"] == "review" and not r.get("mb_failed"):
+            break
+        time.sleep(0.1)
+    assert pipe.store.get(rec["id"]) and not pipe.store.get(rec["id"]).get("mb_failed")
+
+
+def test_legacy_skipped_albums_return_to_review(tmp_path):
+    from orchenizer.musicbrainz import MusicBrainz
+    from orchenizer.pipeline import Pipeline
+    from orchenizer.store import Store
+    st = Store(tmp_path / "s.json")
+    st.put("x", {"id": "x", "rel": "x", "status": "skipped", "notes": []})
+    Pipeline(Config(tmp_path, tmp_path / "h", tmp_path / "c"), st, None, None)
+    assert st.get("x")["status"] == "review"

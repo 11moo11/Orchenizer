@@ -91,6 +91,10 @@ class Pipeline:
         self.busy = threading.Lock()
         self.status = "idle"
         self.last_fp: str | None = None
+        for aid, rec in store.all().items():  # the Skip button is gone; put old skipped albums back in review
+            if rec["status"] == "skipped":
+                rec["status"] = "review"
+                store.put(aid, rec)
 
     # ---- change detection ---------------------------------------------------------
     def fingerprint(self) -> tuple[str, float]:
@@ -142,7 +146,7 @@ class Pipeline:
             for g in groups:
                 aid, sig = album_id(g.rel), signature(g.files)
                 rec = self.store.get(aid)
-                if rec and rec.get("sig") == sig and rec["status"] in ("review", "skipped", "error") \
+                if rec and rec.get("sig") == sig and rec["status"] in ("review", "error") \
                         and not self._due(rec):
                     continue
                 self.status = f"processing {g.rel}"
@@ -151,12 +155,6 @@ class Pipeline:
         finally:
             self.status = "idle"
             self.busy.release()
-
-    def reprocess(self, aid: str) -> None:
-        rec = self.store.get(aid)
-        if rec:
-            self.store.delete(aid)
-        self.check(force=True)
 
     def _process(self, aid: str, g: Group, sig: str):
         rel, files, root = g.rel, g.files, g.root
@@ -268,7 +266,8 @@ class Pipeline:
         if genres:
             tags.write_genres(files, genres)
         cover = Path(rec["cover_abs"]) if rec.get("cover_abs") else None
-        if self.cfg.embed_covers and cover and cover.exists():
+        preview = bool(rec.get("cover_preview"))  # picture extracted from the files just for display
+        if self.cfg.embed_covers and cover and cover.exists() and not preview:
             mime = "image/png" if cover.suffix.lower() == ".png" else "image/jpeg"
             for f in files:
                 try:
@@ -283,16 +282,19 @@ class Pipeline:
                 t.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(f), str(t))
             if cover and cover.exists():
-                shutil.copy(cover, dest / f"cover{cover.suffix.lower()}")
-                in_holding = holding in cover.parents
+                if not preview:
+                    shutil.copy(cover, dest / f"cover{cover.suffix.lower()}")
+                in_holding = self.cfg.holding_dir in cover.parents
                 if not in_holding or not any(p.suffix.lower() in tags.AUDIO_EXT for p in cover.parent.iterdir()):
-                    cover.unlink()  # our cached download, or a cover whose album has left
+                    cover.unlink()  # our cached copy, or a cover whose album has left
             for d in sources:
                 self._prune_empty(d)
         else:
             root = holding / rec["rel"]
             shutil.move(str(root), str(dest))
             self._prune_empty(root.parent)
+            if preview and cover and cover.exists():
+                cover.unlink()
         rec.update(status="moved", dest=str(dest.relative_to(self.cfg.music_dir)))
         self.store.put(aid, rec)
         self.scripts.run("on_filed", dict(rec))
@@ -310,11 +312,30 @@ class Pipeline:
                 n += 1
         return n
 
-    def skip(self, aid: str) -> None:
+    def reprocess_many(self, ids: list[str]) -> None:
+        for aid in ids:
+            self.store.delete(aid)
+        self.check(force=True)
+
+    def ensure_preview(self, aid: str) -> Path | None:
+        """Cover image to show for an album; extracts embedded art to the cache when there is no file."""
         rec = self.store.get(aid)
-        if rec:
-            rec["status"] = "skipped"
-            self.store.put(aid, rec)
+        if not rec:
+            return None
+        if rec.get("cover_abs"):
+            return Path(rec["cover_abs"])
+        if rec.get("cover_state") != "embedded":
+            return None
+        got = tags.extract_cover([self.cfg.holding_dir / f for f in rec.get("files", [])])
+        if not got:
+            return None
+        data, mime = got
+        path = self.cfg.config_dir / "covers" / f"{aid}.{'png' if mime == 'image/png' else 'jpg'}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        rec.update(cover_abs=str(path), cover=path.name, cover_preview=True)
+        self.store.put(aid, rec)
+        return path
 
     def _prune_empty(self, d: Path) -> None:
         while d != self.cfg.holding_dir and d.is_dir() and not any(d.iterdir()):

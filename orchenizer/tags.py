@@ -120,3 +120,29 @@ def embed_cover(f: Path, image: bytes, mime: str) -> bool:
     else:
         return False
     return True
+
+
+def extract_cover(files: list[Path]) -> tuple[bytes, str] | None:
+    """Return the first embedded picture found in these files, as (bytes, mime)."""
+    import base64
+    for f in files:
+        try:
+            a = mutagen.File(f)
+            data = None
+            if isinstance(a, FLAC) and a.pictures:
+                data = a.pictures[0].data
+            elif isinstance(a, MP4) and a.tags and a.tags.get("covr"):
+                data = bytes(a.tags["covr"][0])
+            elif a is not None and a.tags is not None and hasattr(a.tags, "keys"):
+                for k in a.tags.keys():
+                    if k.startswith("APIC"):
+                        data = a.tags[k].data
+                        break
+                    if k == "metadata_block_picture":
+                        data = Picture(base64.b64decode(a.tags[k][0])).data
+                        break
+            if data:
+                return data, "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+        except Exception:
+            continue
+    return None
