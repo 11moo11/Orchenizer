@@ -155,13 +155,6 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
         flash(f"Looking up {len(ids)} album(s) on MusicBrainz", "info")
         return redirect(url_for("index"))
 
-    @app.post("/reprocess-selected")
-    def reprocess_selected():
-        ids = [i for i in request.form.getlist("sel") if pipe.store.get(i)]
-        bg(pipe.reprocess_many, ids)
-        flash(f"Reprocessing {len(ids)} album(s)", "info")
-        return redirect(url_for("index"))
-
     @app.get("/album/<aid>/cover")
     def cover(aid):
         found = pipe.ensure_preview(aid)

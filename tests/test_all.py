@@ -416,7 +416,7 @@ def test_bulk_select_actions(env):
     c = app.test_client()
     page = c.get("/").data.decode()
     assert "Select All" in page and "Deselect All" in page and "Select Errored" in page
-    assert "Approve and file (" in page and "Reprocess (" in page and "Skip" not in page
+    assert "Approve and file (" in page and "Reprocess (" not in page and "Skip" not in page
 
     # approve two selected albums with an edited folder name for one of them
     c.post("/approve-selected", data={"sel": [recs["A1"]["id"], recs["B2"]["id"]],
@@ -431,7 +431,7 @@ def test_bulk_select_actions(env):
     rec["mb_failed"] = 1.0
     pipe.store.put(rec["id"], rec)
     assert 'data-errored="1"' in c.get("/").data.decode()
-    c.post("/reprocess-selected", data={"sel": rec["id"]})
+    pipe.reprocess_many([rec["id"]])
     import time
     for _ in range(50):
         r = pipe.store.get(rec["id"])
@@ -703,7 +703,7 @@ def test_no_genre_is_invented_without_information():
 def test_toolbar_order(env):
     cfg, app, pipe = env
     page = app.test_client().get("/").data.decode()
-    pos = [page.index(k) for k in ('id="selAll"', 'id="selNone"', 'id="selErr"', 'class="sep"', 'id="btnRe"', 'id="btnMb"', 'id="btnApprove"')]
+    pos = [page.index(k) for k in ('id="selAll"', 'id="selNone"', 'id="selErr"', 'class="sep"', 'id="btnMb"', 'id="btnApprove"')]
     assert pos == sorted(pos)            # selection | divider | Reprocess, Look up, Approve and file (rightmost)
 
 

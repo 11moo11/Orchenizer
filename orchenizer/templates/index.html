@@ -19,7 +19,6 @@
  </div></div>
  <span class="sep" role="separator"></span>
  <div class="col"><span class="legend">Actions</span><div class="grp">
-  <button id="btnRe" form="bulk" formaction="/reprocess-selected" disabled><i class="led"></i><span class="kt">Reprocess (0)</span></button>
   <button id="btnMb" form="bulk" formaction="/lookup-selected" disabled title="Ask MusicBrainz for cover art, genres and a release match for the selected albums"><i class="led"></i><span class="kt">Look up on MusicBrainz (0)</span></button>
   <button class="go" id="btnApprove" form="bulk" formaction="/approve-selected" disabled><i class="led"></i><span class="kt">Approve and file (0)</span></button>
  </div></div>
@@ -99,9 +98,8 @@
       if (on) { n++; if (c.dataset.status === 'review') ready++; }
     });
     document.getElementById('count').textContent = String(n).padStart(2, '0');
-    const a = document.getElementById('btnApprove'), r = document.getElementById('btnRe');
+    const a = document.getElementById('btnApprove');
     a.querySelector('.kt').textContent = 'Approve and file (' + ready + ')'; a.disabled = ready === 0;
-    r.querySelector('.kt').textContent = 'Reprocess (' + n + ')'; r.disabled = n === 0;
     const m = document.getElementById('btnMb'); m.querySelector('.kt').textContent = 'Look up on MusicBrainz (' + n + ')'; m.disabled = n === 0;
   }
   const shown = c => !c.classList.contains('hide');
