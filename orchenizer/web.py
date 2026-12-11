@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -21,6 +22,14 @@ if not DEFAULT_GENRES.exists():  # running from a source checkout
 def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
     cfg = cfg or Config.from_env()
     settings = Settings(cfg.config_dir / "settings.json")
+    default_room = cfg.holding_dir
+
+    def resolve_room(value: str) -> Path:
+        p = Path(value.strip())
+        return p if p.is_absolute() else cfg.music_dir / p
+
+    if settings.get()["green_room"]:  # a folder chosen in Settings overrides the environment
+        cfg.holding_dir = resolve_room(settings.get()["green_room"])
     rules_fn = lambda: genres.load_rules(cfg.genres_file, DEFAULT_GENRES)  # noqa: E731
     scripts = scripts_mod.ScriptManager(cfg, settings, rules_fn, PKG / "default_scripts")
     pipe = Pipeline(cfg, Store(cfg.state_file), mb or MusicBrainz(cfg.mb_contact), scripts)
@@ -57,7 +66,7 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             review=[r for r in recs if r["status"] == "review"],
             problems=[r for r in recs if r["status"] == "error"],
             moved=[r for r in recs if r["status"] == "moved"][-10:],
-            status=pipe.status, holding=cfg.holding_dir,
+            status=pipe.status,
             mb_contact_unset=cfg.mb_contact.strip().lower() in ("", "unset") or "example.com" in cfg.mb_contact.lower(),
             existing=artists.list_artists(cfg.music_dir, cfg.holding_dir),
         )
@@ -200,6 +209,51 @@ def create_app(cfg: Config | None = None, mb=None) -> tuple[Flask, Pipeline]:
             return redirect(url_for("settings_script_tab", slug=slug))
         return render_template("settings_script_tab.html", page="settings", tab=slug, spec=tab, fields=fields,
                                values=scripts.script_settings(tab["file"], fields))
+
+    @app.route("/settings/general", methods=["GET", "POST"])
+    def settings_general():
+        if request.method == "POST":
+            if request.form.get("action") == "default":
+                new, stored = default_room, ""
+            else:
+                value = request.form.get("room", "").strip()
+                if not value:
+                    flash("Enter a folder name or path", "error")
+                    return redirect(url_for("settings_general"))
+                new, stored = resolve_room(value), value
+            lib, target = os.path.realpath(cfg.music_dir), os.path.realpath(new)
+            if target == lib or lib.startswith(target.rstrip("/") + "/"):
+                flash("The Green Room can't be the library itself or a folder that contains it", "error")
+                return redirect(url_for("settings_general"))
+            if not pipe.busy.acquire(blocking=False):
+                flash("Albums are being processed right now - try again in a moment", "warn")
+                return redirect(url_for("settings_general"))
+            try:
+                try:
+                    Path(new).mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    flash(f"Can't use that folder: {e}", "error")
+                    return redirect(url_for("settings_general"))
+                if Path(new) != cfg.holding_dir:
+                    cfg.holding_dir = Path(new)
+                    for aid, rec in pipe.store.all().items():  # old entries point into the previous folder
+                        if rec["status"] != "moved":
+                            pipe.store.delete(aid)
+                    pipe.last_fp = None
+                settings.update(green_room=stored)
+            finally:
+                pipe.busy.release()
+            bg(pipe.check, True)
+            flash(f"Green Room is now {cfg.holding_dir}", "success")
+            return redirect(url_for("settings_general"))
+        room = cfg.holding_dir
+        shown = settings.get()["green_room"] or (room.name if room.parent == cfg.music_dir else str(room))
+        subdirs = sorted(p.name for p in cfg.music_dir.iterdir() if p.is_dir()) if cfg.music_dir.is_dir() else []
+        return render_template("settings_general.html", page="settings", tab="general", library=cfg.music_dir,
+                               room=room, shown=shown, stored=settings.get()["green_room"], default_room=default_room,
+                               exists=room.is_dir(),
+                               count=sum(1 for _ in room.rglob("*") if _.is_file()) if room.is_dir() else 0,
+                               subdirs=subdirs)
 
     @app.route("/settings/themes", methods=["GET", "POST"])
     def settings_themes():

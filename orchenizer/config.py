@@ -32,7 +32,10 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         music = Path(os.environ.get("MUSIC_DIR", "/music"))
-        holding = music / os.environ.get("HOLDING_NAME", "_Holding")
+        name = os.environ.get("HOLDING_NAME")
+        if not name:  # not pinned: new installs use "_Green Room", but keep serving a pre-existing "_Holding"
+            name = "_Holding" if (music / "_Holding").is_dir() and not (music / "_Green Room").is_dir() else "_Green Room"
+        holding = music / name
         return cls(
             music_dir=music,
             holding_dir=holding,

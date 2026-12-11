@@ -1,0 +1,22 @@
+{% extends "settings_base.html" %}
+{% block tab %}
+<form method="post" class="box">
+ <h3>Library</h3>
+ <div class="fields">
+  <label>Library root</label><div><code>{{ library }}</code><div class="muted">Where finished albums are filed (<code>Artist/Album</code>). This is the folder mounted into the container, so it is changed in the app's volume settings rather than here.</div></div>
+ </div>
+ <h3>Green Room</h3>
+ <p class="muted">The folder Orchenizer watches for new albums. Use a folder name to look inside the library, or a full path
+  (e.g. <code>/music/Incoming</code>). It must not be the library root itself. Changing it clears the review list, which is rebuilt from the new folder.</p>
+ <div class="fields">
+  <label>Folder</label>
+  <div><input type="text" name="room" value="{{ shown }}" list="subdirs" spellcheck="false">
+   <datalist id="subdirs">{% for d in subdirs %}<option value="{{ d }}">{% endfor %}</datalist></div>
+  <label>Currently</label>
+  <div><code>{{ room }}</code> &middot; {% if exists %}{{ count }} file{{ '' if count == 1 else 's' }} inside{% else %}<span class="note">does not exist yet</span>{% endif %}
+   {% if stored %}<div class="muted">Set here. The default would be <code>{{ default_room }}</code>.</div>{% endif %}</div>
+ </div>
+ <div class="bar"><button class="go" name="action" value="save">Save</button>
+  {% if stored %}<button name="action" value="default" formnovalidate>Use the default</button>{% endif %}</div>
+</form>
+{% endblock %}

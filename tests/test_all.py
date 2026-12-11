@@ -6,6 +6,7 @@ import pytest
 from orchenizer import artists, genres
 from orchenizer.config import Config
 from orchenizer.musicbrainz import MBRelease
+from orchenizer.settings import Settings
 from orchenizer.web import DEFAULT_GENRES, create_app
 
 RULES = genres.load_rules(Path("/nonexistent"), DEFAULT_GENRES)
@@ -520,7 +521,55 @@ def test_ui_wording_and_no_per_album_buttons(env):
     c = app.test_client()
     page = c.get("/").data.decode()
     assert "Green Room" in page and "olding cell" not in page
-    assert page.index("Green Room:") < page.index('action="/scan"') < page.index('id="bulk"')   # Scan now sits by the room
+    assert "Rescan Green Room" in page and str(cfg.holding_dir) not in page      # path no longer on the main screen
+    assert page.index('action="/scan"') < page.index('id="bulk"')
     assert f"/album/{rec['id']}/approve" not in page and f"/album/{rec['id']}/reprocess" not in page
     assert "Approve &amp; file" not in page
     assert c.post(f"/album/{rec['id']}/approve").status_code == 404
+
+
+def test_green_room_folder_is_configurable_in_settings(env, monkeypatch):
+    import time
+    cfg, app, pipe = env
+    c = app.test_client()
+    old_room = cfg.holding_dir
+    (cfg.music_dir / "_Green Room" / "Album").mkdir(parents=True)
+    fake_mp3(cfg.music_dir / "_Green Room" / "Album" / "01.mp3", "Radiohead", "Album")
+    assert b"_Green Room" in c.get("/settings/general").data
+
+    c.post("/settings/general", data={"action": "save", "room": "_Green Room"})
+    assert cfg.holding_dir == cfg.music_dir / "_Green Room"
+    for _ in range(50):
+        if any(r["rel"] == "Album" for r in pipe.store.all().values()):
+            break
+        time.sleep(0.1)
+    assert [r["rel"] for r in pipe.store.all().values()] == ["Album"]           # found in the renamed folder
+    assert (old_room.parent / "Radiohead").is_dir()                              # the artist list ignores the room itself
+    (cfg.music_dir / "_Holding").mkdir(exist_ok=True)                              # leftover old room
+    assert artists.list_artists(cfg.music_dir, cfg.holding_dir) == ["Radiohead"]   # "_" folders are never artists
+
+    # persists across a restart (new app built from the same config dir)
+    cfg2 = Config(cfg.music_dir, cfg.music_dir / "_Holding", cfg.config_dir, settle=0)
+    create_app(cfg2, StubMB())
+    assert cfg2.holding_dir == cfg.music_dir / "_Green Room"
+
+    # absolute path inside the container, and the guard rails
+    c.post("/settings/general", data={"action": "save", "room": str(cfg.music_dir / "Incoming")})
+    assert cfg.holding_dir == cfg.music_dir / "Incoming" and cfg.holding_dir.is_dir()
+    for bad in (str(cfg.music_dir), "/", "."):
+        c.post("/settings/general", data={"action": "save", "room": bad})
+        assert cfg.holding_dir == cfg.music_dir / "Incoming", bad
+    c.post("/settings/general", data={"action": "default"})
+    assert cfg.holding_dir == old_room and not Settings(cfg.config_dir / "settings.json").get()["green_room"]
+
+
+def test_default_folder_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("MUSIC_DIR", str(tmp_path))
+    monkeypatch.delenv("HOLDING_NAME", raising=False)
+    assert Config.from_env().holding_dir == tmp_path / "_Green Room"          # fresh install
+    (tmp_path / "_Holding").mkdir()
+    assert Config.from_env().holding_dir == tmp_path / "_Holding"             # legacy folder still served
+    (tmp_path / "_Green Room").mkdir()
+    assert Config.from_env().holding_dir == tmp_path / "_Green Room"          # once renamed, the new one wins
+    monkeypatch.setenv("HOLDING_NAME", "_Holding")
+    assert Config.from_env().holding_dir == tmp_path / "_Holding"             # explicit env always wins

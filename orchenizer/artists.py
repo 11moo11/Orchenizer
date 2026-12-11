@@ -46,7 +46,7 @@ def list_artists(music_dir: Path, holding_dir: Path) -> list[str]:
         return []
     return sorted(
         p.name for p in music_dir.iterdir()
-        if p.is_dir() and not p.name.startswith(".") and p.resolve() != holding_dir.resolve()
+        if p.is_dir() and not p.name.startswith((".", "_")) and p.resolve() != holding_dir.resolve()
     )
 
 

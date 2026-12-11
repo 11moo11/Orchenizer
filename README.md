@@ -4,7 +4,7 @@ A Docker app that tidies new music before it enters your library.
 
 ```
 Music/                      <- mounted at /music (your library root)
-├── _Holding/               <- the Green Room: drop album folders here
+├── _Green Room/            <- the Green Room: drop album folders here
 │   └── OK Computer/
 ├── Radiohead/
 │   └── Pablo Honey/
@@ -13,7 +13,7 @@ Music/                      <- mounted at /music (your library root)
 
 ## Workflow
 
-1. **Drop** album folders into the Green Room (`_Holding/`).
+1. **Drop** album folders into the Green Room (`_Green Room/`).
 2. **Process** (automatic when something new appears, or "Scan now"): reads tags, finds the release on
    MusicBrainz, downloads cover art from the Cover Art Archive *only if the album has none*, and collapses
    MusicBrainz's specific genres onto your own list (`/config/genres.yml`). Nothing in the files changes yet.
@@ -23,10 +23,12 @@ Music/                      <- mounted at /music (your library root)
    (`Beyonce` -> `Beyoncé`, `Radiohed` -> `Radiohead`, `Beatles` -> `The Beatles`); with no match above the
    threshold a new artist folder is created. The review screen shows which happened and how close the match was.
 
-**Loose files are fine.** Dump files straight into `_Holding/` (or a folder that mixes several albums) and they
+**Loose files are fine.** Dump files straight into the Green Room (or a folder that mixes several albums) and they
 are grouped into albums by their album tag, then filed as `Artist/Album/`. Multi-disc albums are split into
 `Disc 1`, `Disc 2`... from the disc-number tag. Because the folder name comes from the tags, review it on the
 approval screen; files with no album tag land in "Unknown Album" with a warning so you can name them yourself.
+
+Folders in the library whose names start with `_` or `.` are never treated as artists.
 
 Safety: an existing destination is never overwritten, and short names (4 characters or fewer) only match exactly.
 
@@ -35,7 +37,7 @@ Safety: an existing destination is never overwritten, and short names (4 charact
 Paste `docker-compose.yml` into **App Store -> Custom Install -> Import** (set `MB_CONTACT` to your email first).
 It pulls `ghcr.io/11moo11/orchenizer:latest`, which a GitHub Action (`.github/workflows/docker.yml`) rebuilds and
 publishes on every push. When a new image is out, Zima shows an update for the app; press the button.
-The library is mounted from `/DATA/Media/Music` (the Green Room folder `_Holding` is created automatically) and settings
+The library is mounted from `/DATA/Media/Music` (the Green Room folder `_Green Room` is created automatically) and settings
 live in `/DATA/AppData/orchenizer/config`; change those paths if yours differ.
 
 One-time GitHub step: after the first workflow run, open the repo's **Packages -> orchenizer -> Package settings**
@@ -72,7 +74,7 @@ your LAN, and set `SCRIPT_EDITOR=false` to disable creating/editing scripts (tog
 | `SCAN_INTERVAL` | `30` | Seconds between cheap change checks (file names/sizes/times only; tags are read only when something changed). `0` = manual only |
 | `SETTLE_SECONDS` | `30` | A scan waits until the newest file has been untouched this long, so half-finished downloads aren't processed |
 | `EMBED_COVERS` | `true` | Embed cover art in mp3/flac/m4a on approval (a `cover.jpg` is kept regardless) |
-| `HOLDING_NAME` | `_Holding` | Folder name of the Green Room inside the library |
+| `HOLDING_NAME` | `_Green Room` | Folder name of the Green Room inside the library (an existing `_Holding` folder is still used if that is all there is). Can be overridden live in Settings -> General |
 | `SCRIPT_EDITOR` | `true` | Allow creating/editing user scripts from the web UI |
 
 Genre rules are edited on the Settings page (stored in `/config/genres.yml`).

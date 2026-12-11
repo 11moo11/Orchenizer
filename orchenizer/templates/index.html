@@ -13,11 +13,7 @@
  .card .body{flex:1;min-width:0}
 </style>
 
-<div class="room"><span class="muted">Green Room:</span> <code>{{ holding }}</code>
- <form method="post" action="/scan"><button title="Look for new albums in the Green Room right now">Scan now</button></form></div>
-{% if mb_contact_unset %}<script>if (!sessionStorage.getItem('mbWarn')) toast({id: 'mbcontact', kind: 'warn', ms: 0, title: 'MB_CONTACT is not set',
-  text: 'MusicBrainz throttles anonymous clients with 503 errors. Set MB_CONTACT to a real email or website in the app\'s environment settings and restart.'});
-document.addEventListener('click', e => { if (e.target.closest('.toast .x')) sessionStorage.setItem('mbWarn', '1'); });</script>{% endif %}
+<div class="room"><form method="post" action="/scan"><button title="Look for new albums in the Green Room right now">Rescan Green Room</button></form></div>
 
 <form method="post" id="bulk">
 <div class="toolbar">
